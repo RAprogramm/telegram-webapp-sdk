@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.2](https://github.com/RAprogramm/telegram-webapp-sdk/compare/v0.13.1...v0.13.2) - 2026-12-01
+
+### CI/CD
+
+- deps(ci)(deps): bump Swatinem/rust-cache
+- deps(ci)(deps): bump the ci-minor-patch group across 1 directory with 2 updates
+
+### Dependencies
+
+- deps(cargo)(deps): bump the cargo-minor-patch group across 1 directory with 2 updates
+
 ## [0.13.1](https://github.com/RAprogramm/telegram-webapp-sdk/compare/v0.13.0...v0.13.1) - 2026-11-15
 
 ### CI/CD
