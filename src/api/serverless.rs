@@ -3,7 +3,7 @@
 
 use js_sys::{Function, Promise, Reflect};
 use serde::{Serialize, de::DeserializeOwned};
-use serde_wasm_bindgen::{from_value, to_value};
+use serde_wasm_bindgen::{Serializer, from_value};
 use wasm_bindgen::{JsCast, JsValue, prelude::Closure};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::window;
@@ -220,6 +220,11 @@ pub async fn call_raw(name: &str, input: &JsValue) -> Result<JsValue, EndpointEr
 /// `input` is serialized to a JavaScript object and sent as the endpoint
 /// payload; pass `&()` for endpoints that take no input.
 ///
+/// Maps and other untyped collections become plain objects rather than ES
+/// `Map`s: the bridge forwards the payload through `JSON.stringify`, which
+/// silently drops the contents of a `Map` and would deliver `{}` to the
+/// endpoint.
+///
 /// # Errors
 /// Returns [`EndpointError`] if the bridge is unavailable, the endpoint
 /// rejects the call, or the payload cannot be (de)serialized.
@@ -255,7 +260,8 @@ where
     I: Serialize + ?Sized,
     O: DeserializeOwned
 {
-    let payload = to_value(input).map_err(|error| {
+    let serializer = Serializer::json_compatible();
+    let payload = input.serialize(&serializer).map_err(|error| {
         EndpointError::client_error(format!("failed to serialize input: {error}"))
     })?;
     let result = call_raw(name, &payload).await?;
@@ -357,6 +363,19 @@ mod tests {
             }
         )
         .await?;
+        assert_eq!(
+            out,
+            TypedOutput {
+                id: 7.0
+            }
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn call_round_trips_untyped_map_payload() -> Result<(), JsValue> {
+        install_serverless("callback(null, { id: input.lang === 'en' ? 7 : 0 });")?;
+        let out: TypedOutput = call("x", &serde_json::json!({ "lang": "en" })).await?;
         assert_eq!(
             out,
             TypedOutput {
