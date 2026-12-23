@@ -33,7 +33,7 @@ masterror = "0.32"
 
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 wasm-bindgen = "0.2"
