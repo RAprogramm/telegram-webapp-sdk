@@ -45,8 +45,15 @@ jobs:
       - name: Install cargo-codspeed (6.2.0)
         run: cargo binstall --no-confirm cargo-codspeed@=6.2.0
 
+      # `cargo-codspeed` prints the version and then still exits non-zero, so
+      # the status is unusable as a signal. The output carries it instead: a
+      # missing or corrupt install prints no `cargo-codspeed <version>` line.
       - name: Verify cargo-codspeed
-        run: cargo codspeed --version
+        run: |
+          set -eu
+          output=$(cargo codspeed --version 2>&1 || true)
+          echo "$output"
+          printf '%s\n' "$output" | grep -q '^cargo-codspeed [0-9]'
 
       - name: Build the benchmark target(s)
         run: cargo codspeed build -m simulation --features mock --locked
