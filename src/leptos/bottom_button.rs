@@ -300,4 +300,165 @@ mod tests {
         assert!(hide_called.get());
         assert!(click_fn.borrow().is_none());
     }
+
+    fn console_object() -> Object {
+        Reflect::get(&window().expect("window"), &"console".into())
+            .expect("console")
+            .dyn_into::<Object>()
+            .expect("console is an object")
+    }
+
+    fn capture_logs() -> (js_sys::Array, JsValue) {
+        let console = console_object();
+        let original = Reflect::get(&console, &"log".into()).expect("console.log");
+        let lines = js_sys::Array::new();
+        let _ = Reflect::set(&console, &"captured".into(), &lines);
+        let capture = Function::new_with_args(
+            "prefix, style, message",
+            "this.captured.push(String(prefix) + '|' + String(style) + '|' + String(message));"
+        );
+        let _ = Reflect::set(&console, &"log".into(), &capture);
+        (lines, original)
+    }
+
+    fn restore_logs(original: &JsValue) {
+        let console = console_object();
+        let _ = Reflect::set(&console, &"log".into(), original);
+        let _ = Reflect::set(&console, &"captured".into(), &JsValue::UNDEFINED);
+    }
+
+    fn logged(lines: &js_sys::Array) -> Vec<String> {
+        lines
+            .iter()
+            .filter_map(|value| value.as_string())
+            .collect::<Vec<String>>()
+            .iter()
+            .filter(|row| row.contains("ERROR"))
+            .cloned()
+            .collect()
+    }
+
+    fn install_webapp(main: &Object) {
+        let win = window().expect("window");
+        let tg = Object::new();
+        let webapp = Object::new();
+        let _ = Reflect::set(&webapp, &"MainButton".into(), main);
+        let _ = Reflect::set(&tg, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &tg);
+    }
+
+    fn mount() -> Owner {
+        let (text, _set_text) = signal("Start".to_owned());
+        let owner = Owner::new();
+        owner.set();
+        let _view = view! {
+            <BottomButton
+                button=WebBottomButton::Main
+                text
+                on_click=move || ()
+            />
+        };
+        owner
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_missing_bridge_is_reported_on_mount_and_on_unmount() {
+        let _ = Reflect::set(
+            &window().expect("window"),
+            &"Telegram".into(),
+            &JsValue::UNDEFINED
+        );
+        let (lines, original) = capture_logs();
+
+        let owner = mount();
+        yield_to_microtasks().await;
+        drop(owner);
+        yield_to_microtasks().await;
+
+        restore_logs(&original);
+
+        let rows = logged(&lines);
+        assert_eq!(rows.len(), 3, "logged rows: {rows:?}");
+        for row in &rows {
+            assert!(
+                row.contains("TelegramWebApp instance not available"),
+                "unexpected row: {row}"
+            );
+        }
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_broken_bridge_reports_every_failed_call() {
+        install_webapp(&Object::new());
+        let (lines, original) = capture_logs();
+
+        let (text, _set_text) = signal("Start".to_owned());
+        let (color, _set_color) = signal("#000000".to_owned());
+        let (text_color, _set_text_color) = signal("#ffffff".to_owned());
+        let owner = Owner::new();
+        owner.set();
+        let _view = view! {
+            <BottomButton
+                button=WebBottomButton::Main
+                text
+                color
+                text_color
+                on_click=move || ()
+            />
+        };
+        yield_to_microtasks().await;
+        drop(owner);
+        yield_to_microtasks().await;
+
+        restore_logs(&original);
+
+        let rows = logged(&lines);
+        for expected in [
+            "show_bottom_button failed",
+            "set_bottom_button_text failed",
+            "set_bottom_button_color failed",
+            "set_bottom_button_text_color failed",
+            "set_bottom_button_callback failed",
+            "hide_bottom_button failed"
+        ] {
+            assert!(
+                rows.iter().any(|row| row.contains(expected)),
+                "missing {expected} in {rows:?}"
+            );
+        }
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_callback_that_cannot_be_removed_is_reported_on_unmount() {
+        let main = Object::new();
+        let on_click = Function::new_with_args("cb", "this.cb = cb;");
+        let off_click = Function::new_with_args("", "throw new Error('boom');");
+        let _ = Reflect::set(&main, &"onClick".into(), &on_click);
+        let _ = Reflect::set(&main, &"offClick".into(), &off_click);
+        install_webapp(&main);
+
+        let (lines, original) = capture_logs();
+        let (text, _set_text) = signal("Start".to_owned());
+        let owner = Owner::new();
+        owner.set();
+        let _view = view! {
+            <BottomButton
+                button=WebBottomButton::Main
+                text
+                on_click=move || ()
+            />
+        };
+        yield_to_microtasks().await;
+        drop(owner);
+        yield_to_microtasks().await;
+
+        restore_logs(&original);
+
+        let rows = logged(&lines);
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("remove_bottom_button_callback failed")),
+            "logged rows: {rows:?}"
+        );
+    }
 }
