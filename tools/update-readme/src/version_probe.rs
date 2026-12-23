@@ -14,7 +14,17 @@ use reqwest::{blocking::Client, header::ACCEPT};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const VERSION_PATTERN: &str = r#"parameters->version_\s*=\s*\"(?P<version>\d+(?:\.\d+)*)\""#;
+
+/// Captures the version of the newest entry of the `WebApp` documentation
+/// "Recent changes" section.
+///
+/// Telegram publishes a machine-readable copy of every documentation page at
+/// the same URL with a `.md` suffix. That section lists only the releases
+/// which changed the Mini App surface, so its newest entry is the latest
+/// `WebApp` API version. Reading the Bot API release counter instead would
+/// report every backend release, most of which never reach Mini Apps.
+const VERSION_PATTERN: &str =
+    r"(?s)#+ *Recent changes.*?\*\*Bot API (?P<version>\d+(?:\.\d+)*)\*\*";
 
 #[derive(Debug, Error)]
 pub enum VersionDiscoveryError {
@@ -58,7 +68,7 @@ pub fn discover_latest_version(probe_url: &str) -> Result<String, VersionDiscove
 
     let response = client
         .get(probe_url)
-        .header(ACCEPT, "text/plain, text/x-c++src, text/html")
+        .header(ACCEPT, "text/markdown, text/plain")
         .send()
         .map_err(|error| VersionDiscoveryError::Request {
             url: probe_url.to_owned(),
@@ -102,23 +112,50 @@ fn extract_version(probe_url: &str, body: &str) -> Result<String, VersionDiscove
 mod tests {
     use super::*;
 
+    const PAGE: &str = r"### Recent changes
+
+#### June 11, 2026
+
+**Bot API 10.1**
+
+- Added the field *chat_join_request_query_id* to the class [WebAppInitData](#webappinitdata).
+
+#### April 3, 2026
+
+**Bot API 9.6**
+
+- Added the method *requestChat* to the class [WebApp](#initializing-mini-apps).";
+
     #[test]
-    fn extract_version_reads_numeric_segments() {
-        let input = "// parameters->version_ = \"8.2\";";
-        let result = extract_version("https://example.com", input).expect("version");
-        assert_eq!(result, "8.2");
+    fn extract_version_reads_the_newest_recent_changes_entry() {
+        let result = extract_version("https://example.com", PAGE).expect("version");
+        assert_eq!(result, "10.1");
     }
 
     #[test]
-    fn extract_version_supports_multiple_segments() {
-        let input = "parameters->version_ = \"7.10\";";
-        let result = extract_version("https://example.com", input).expect("version");
-        assert_eq!(result, "7.10");
+    fn extract_version_supports_versions_with_three_segments() {
+        let input = PAGE.replace("Bot API 10.1", "Bot API 10.1.2");
+        let result = extract_version("https://example.com", &input).expect("version");
+        assert_eq!(result, "10.1.2");
+    }
+
+    #[test]
+    fn extract_version_ignores_annotations_outside_the_section() {
+        let input = format!("Mini Apps require Bot API 8.0+, see Bot API 9.0.\n\n{PAGE}");
+        let result = extract_version("https://example.com", &input).expect("version");
+        assert_eq!(result, "10.1");
+    }
+
+    #[test]
+    fn extract_version_tolerates_a_different_heading_depth() {
+        let input = PAGE.replacen("### Recent changes", "## Recent changes", 1);
+        let result = extract_version("https://example.com", &input).expect("version");
+        assert_eq!(result, "10.1");
     }
 
     #[test]
     fn extract_version_reports_missing_marker() {
-        let error = extract_version("https://example.com", "int version = 1;")
+        let error = extract_version("https://example.com", "### Recent changes")
             .expect_err("missing version");
         match error {
             VersionDiscoveryError::VersionNotFound {

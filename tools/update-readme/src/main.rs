@@ -36,7 +36,13 @@ const VERSION_SYNCED_DOCS: &[&str] = &[
     "skills/telegram-miniapp-rust/scripts/scaffold.sh"
 ];
 const DEFAULT_SOURCE_URL: &str = "https://core.telegram.org/bots/webapps";
-const DEFAULT_VERSION_PROBE_URL: &str = "https://raw.githubusercontent.com/tdlib/telegram-bot-api/master/telegram-bot-api/telegram-bot-api.cpp";
+
+/// Probed for the latest `WebApp` API version: the machine-readable copy of
+/// the Mini Apps documentation, whose "Recent changes" section lists every
+/// release that changed the Mini App surface. The Bot API release counter is
+/// deliberately not used — it advances on backend changes that never reach
+/// Mini Apps.
+const DEFAULT_VERSION_PROBE_URL: &str = "https://core.telegram.org/bots/webapps.md";
 const BADGE_LINK_LABEL: &str = "Telegram WebApp API";
 
 const BADGE_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.');

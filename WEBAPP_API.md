@@ -2,12 +2,12 @@
 
 <!--
 [webapp_api_status]
-latest_version = "10.4"
+latest_version = "10.1"
 covered_version = "10.1"
 coverage_commit = "713034a"
 coverage_date = "2026-11-15"
 source_url = "https://core.telegram.org/bots/webapps"
-latest_version_probe_url = "https://raw.githubusercontent.com/tdlib/telegram-bot-api/master/telegram-bot-api/telegram-bot-api.cpp"
+latest_version_probe_url = "https://core.telegram.org/bots/webapps.md"
 -->
 
 This checklist tracks support for the [Telegram Web Apps JavaScript API](https://core.telegram.org/bots/webapps). Mark items as they are implemented.
@@ -210,7 +210,7 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 The SDK currently covers the complete Telegram Mini Apps (WebApp) API 10.1
 surface: the 9.6 method set plus `WebAppInitData.chat_join_request_query_id`
 (Bot API 10.1) and the `Serverless` object introduced with Telegram Serverless
-in October 2026. Bot API has since advanced to 10.4, but versions 10.2 through
-10.4 introduced no new WebApp methods, fields, or events, so no additional
+in October 2026. Bot API has since advanced to 10.5, but versions 10.2 through
+10.5 introduced no new WebApp methods, fields, or events, so no additional
 surface is pending. If you spot a gap, please open an issue so it can be
 addressed quickly.
