@@ -934,4 +934,25 @@ mod tests {
 
         assert_eq!(err.as_string().as_deref(), Some("status exploded"));
     }
+
+    #[wasm_bindgen_test]
+    async fn check_home_screen_status_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(
+            &webapp,
+            "checkHomeScreenStatus",
+            &JsValue::from("unavailable")
+        );
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .check_home_screen_status()
+            .await
+            .expect_err("not callable");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("checkHomeScreenStatus is not a function")
+        );
+    }
 }

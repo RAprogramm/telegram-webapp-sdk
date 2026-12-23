@@ -397,6 +397,19 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
+    fn show_scan_qr_popup_with_callback_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(&webapp, "showScanQrPopup", &JsValue::from("unavailable"));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .show_scan_qr_popup_with_callback("Scan", |_| {})
+            .expect_err("not callable");
+
+        assert_eq!(err.as_string().as_deref(), Some("unavailable"));
+    }
+
+    #[wasm_bindgen_test]
     fn show_alert_reports_a_missing_method() {
         let _webapp = install_webapp();
         let app = TelegramWebApp::instance().expect("instance");

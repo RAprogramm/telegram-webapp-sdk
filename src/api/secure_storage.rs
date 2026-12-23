@@ -334,6 +334,30 @@ mod tests {
 
     #[wasm_bindgen_test(async)]
     #[allow(dead_code)]
+    async fn get_item_reports_a_client_error() {
+        let storage = setup_secure_storage();
+        let _ = Reflect::set(
+            &storage,
+            &"getItem".into(),
+            &Function::new_with_args("k,cb", "cb('storage failure', null, false);")
+        );
+        assert!(get_item("token").await.is_err());
+    }
+
+    #[wasm_bindgen_test(async)]
+    #[allow(dead_code)]
+    async fn get_item_reports_a_method_that_is_not_callable() {
+        let storage = setup_secure_storage();
+        let _ = Reflect::set(
+            &storage,
+            &"getItem".into(),
+            &JsValue::from_str("unavailable")
+        );
+        assert!(get_item("token").await.is_err());
+    }
+
+    #[wasm_bindgen_test(async)]
+    #[allow(dead_code)]
     async fn restore_item_calls_js() {
         let storage = setup_secure_storage();
         let _ = Reflect::set(&storage, &"token".into(), &JsValue::from_str("123"));

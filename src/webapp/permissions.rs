@@ -796,6 +796,20 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
+    async fn open_invoice_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(&webapp, "openInvoice", &JsValue::from("unavailable"));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .open_invoice("https://example.com/pay")
+            .await
+            .expect_err("not callable");
+
+        assert_eq!(err.as_string().as_deref(), Some("unavailable"));
+    }
+
+    #[wasm_bindgen_test]
     fn download_file_with_callback_serialises_the_params_and_reports_the_file_id() {
         let webapp = install_webapp();
         install_recorder(&webapp, "downloadFile", "'file-42'");
@@ -865,6 +879,20 @@ mod tests {
             .expect_err("throws");
 
         assert_eq!(err.as_string().as_deref(), Some("download exploded"));
+    }
+
+    #[wasm_bindgen_test]
+    async fn download_file_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(&webapp, "downloadFile", &JsValue::from("unavailable"));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .download_file(download_params())
+            .await
+            .expect_err("not callable");
+
+        assert_eq!(err.as_string().as_deref(), Some("unavailable"));
     }
 
     #[wasm_bindgen_test]

@@ -37,6 +37,7 @@ mod tests {
     fn iter_lists_every_registered_page() {
         let mut paths = Vec::new();
         for page in iter() {
+            (page.handler)();
             paths.push(page.path);
         }
         assert!(paths.contains(&"/listed"), "unexpected pages: {paths:?}");

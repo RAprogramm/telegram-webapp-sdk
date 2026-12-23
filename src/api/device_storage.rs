@@ -278,6 +278,18 @@ mod tests {
 
     #[wasm_bindgen_test(async)]
     #[allow(dead_code)]
+    async fn get_item_reports_a_method_that_is_not_callable() {
+        let storage = setup_device_storage("");
+        let _ = Reflect::set(
+            &storage,
+            &"getItem".into(),
+            &JsValue::from_str("unavailable")
+        );
+        assert!(get_item("a").await.is_err());
+    }
+
+    #[wasm_bindgen_test(async)]
+    #[allow(dead_code)]
     async fn remove_item_calls_js() {
         let storage = setup_device_storage("");
         let _ = Reflect::set(&storage, &"a".into(), &JsValue::from_str("b"));
