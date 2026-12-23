@@ -32,10 +32,13 @@ jobs:
           shared-key: "codspeed"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # `taiki-e/install-action` has no manifest for this tool, so it falls back
+      # to `cargo-binstall`, which fetches a bare binary from the GitHub release
+      # with no archive and no checksum. That download is unverified: an error
+      # body there still makes the step succeed, and the next step then fails on
+      # a file that is not a program. crates.io serves the same tool checksummed.
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
-        with:
-          tool: cargo-codspeed
+        run: cargo install cargo-codspeed --locked --version 6.2.0
 
       - name: Build the benchmark target(s)
         run: cargo codspeed build -m simulation --features mock --locked
