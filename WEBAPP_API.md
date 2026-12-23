@@ -4,8 +4,8 @@
 [webapp_api_status]
 latest_version = "10.1"
 covered_version = "10.1"
-coverage_commit = "713034a"
-coverage_date = "2026-11-15"
+coverage_commit = "fe0b40a"
+coverage_date = "2026-12-23"
 source_url = "https://core.telegram.org/bots/webapps"
 latest_version_probe_url = "https://core.telegram.org/bots/webapps.md"
 -->
@@ -52,6 +52,8 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 - [x] exitFullscreen ([4364008](https://github.com/RAprogramm/telegram-webapp-sdk/commit/4364008))
 - [x] lockOrientation ([4364008](https://github.com/RAprogramm/telegram-webapp-sdk/commit/4364008))
 - [x] unlockOrientation ([4364008](https://github.com/RAprogramm/telegram-webapp-sdk/commit/4364008))
+- [x] onEvent (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] offEvent (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 
 ## Objects
 
@@ -71,6 +73,10 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 - [x] isProgressVisible ([92abbf7](https://github.com/RAprogramm/telegram-webapp-sdk/commit/92abbf7))
 - [x] hasShineEffect ([92abbf7](https://github.com/RAprogramm/telegram-webapp-sdk/commit/92abbf7))
 - [x] iconCustomEmojiId (Bot API 9.5)
+- [x] type (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] text (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] color (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] textColor (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 
 ### MainButton
 - [x] show ([bcce132](https://github.com/RAprogramm/telegram-webapp-sdk/commit/bcce132))
@@ -96,12 +102,14 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 - [x] hide ([bcce132](https://github.com/RAprogramm/telegram-webapp-sdk/commit/bcce132))
 - [x] onClick ([0a42d7b](https://github.com/RAprogramm/telegram-webapp-sdk/commit/0a42d7b))
 - [x] offClick ([0a42d7b](https://github.com/RAprogramm/telegram-webapp-sdk/commit/0a42d7b))
+- [x] isVisible (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 
 ### SettingsButton
 - [x] show ([885be03](https://github.com/RAprogramm/telegram-webapp-sdk/commit/885be03))
 - [x] hide ([885be03](https://github.com/RAprogramm/telegram-webapp-sdk/commit/885be03))
 - [x] onClick ([885be03](https://github.com/RAprogramm/telegram-webapp-sdk/commit/885be03))
 - [x] offClick ([885be03](https://github.com/RAprogramm/telegram-webapp-sdk/commit/885be03))
+- [x] isVisible (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 
 ### HapticFeedback
 - [x] impactOccurred ([9896d92](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9896d92))
@@ -116,7 +124,19 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 
 ## Properties
 
+- [x] initData (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] initDataUnsafe (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] version (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] platform (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] colorScheme (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] themeParams (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 - [x] isActive ([92abbf7](https://github.com/RAprogramm/telegram-webapp-sdk/commit/92abbf7))
+- [x] isExpanded (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] viewportHeight (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] viewportStableHeight (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] headerColor (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] backgroundColor (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] bottomBarColor (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 - [x] isFullscreen ([92abbf7](https://github.com/RAprogramm/telegram-webapp-sdk/commit/92abbf7))
 - [x] isOrientationLocked ([92abbf7](https://github.com/RAprogramm/telegram-webapp-sdk/commit/92abbf7))
 - [x] isVerticalSwipesEnabled ([92abbf7](https://github.com/RAprogramm/telegram-webapp-sdk/commit/92abbf7))
@@ -128,6 +148,7 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 ### Accelerometer
 - [x] start ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] stop ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
+- [x] isStarted (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 - [x] x ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] y ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] z ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
@@ -135,6 +156,7 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 ### Gyroscope
 - [x] start ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] stop ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
+- [x] isStarted (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 - [x] x ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] y ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] z ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
@@ -142,6 +164,8 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 ### DeviceOrientation
 - [x] start ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] stop ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
+- [x] isStarted (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] absolute (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 - [x] alpha ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] beta ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
 - [x] gamma ([9428d51](https://github.com/RAprogramm/telegram-webapp-sdk/commit/9428d51))
@@ -150,6 +174,10 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 - [x] init ([10ca55c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/10ca55c))
 - [x] getLocation ([10ca55c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/10ca55c))
 - [x] openSettings ([10ca55c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/10ca55c))
+- [x] isInited (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] isLocationAvailable (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] isAccessRequested (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
+- [x] isAccessGranted (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 
 ### BiometricManager
 - [x] init ([8c34fbd](https://github.com/RAprogramm/telegram-webapp-sdk/commit/8c34fbd))
@@ -159,6 +187,7 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 - [x] openSettings ([8c34fbd](https://github.com/RAprogramm/telegram-webapp-sdk/commit/8c34fbd))
 - [x] isInited ([7a2555c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/7a2555c))
 - [x] isBiometricAvailable ([7a2555c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/7a2555c))
+- [x] biometricType (([fe0b40a](https://github.com/RAprogramm/telegram-webapp-sdk/commit/fe0b40a)))
 - [x] isAccessRequested ([7a2555c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/7a2555c))
 - [x] isAccessGranted ([7a2555c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/7a2555c))
 - [x] isBiometricTokenSaved ([7a2555c](https://github.com/RAprogramm/telegram-webapp-sdk/commit/7a2555c))
@@ -187,7 +216,13 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 - [x] removeItem ([0905616](https://github.com/RAprogramm/telegram-webapp-sdk/commit/0905616))
 - [x] clear ([0905616](https://github.com/RAprogramm/telegram-webapp-sdk/commit/0905616))
 
-## Background events
+## Events
+
+Every documented event can be subscribed to with `onEvent` / `offEvent`. The
+events below the first table have no dedicated binding; their handler receives
+the payload Telegram sends, as a `JsValue`.
+
+### Typed bindings
 
 | Event | Payload |
 |-------|---------|
@@ -204,6 +239,44 @@ This checklist tracks support for the [Telegram Web Apps JavaScript API](https:/
 | `locationRequested` | none (Bot API 8.0) |
 | `requestedChatSent` | none (Bot API 9.6) |
 | `requestedChatFailed` | object `{ error: String }` (Bot API 9.6) |
+
+### Other documented events
+
+| Event | Payload |
+|-------|---------|
+| `activated` | none (Bot API 8.0) |
+| `deactivated` | none (Bot API 8.0) |
+| `themeChanged` | none |
+| `viewportChanged` | object `{ isStateStable: bool }` |
+| `safeAreaChanged` | none (Bot API 8.0) |
+| `contentSafeAreaChanged` | none (Bot API 8.0) |
+| `secondaryButtonClicked` | none (Bot API 7.10) |
+| `scanQrPopupClosed` | none (Bot API 7.7) |
+| `biometricManagerUpdated` | none (Bot API 7.2) |
+| `biometricAuthRequested` | object `{ isAuthenticated: bool, biometricToken: Option<String> }` (Bot API 7.2) |
+| `biometricTokenUpdated` | object `{ isUpdated: bool }` (Bot API 7.2) |
+| `fullscreenChanged` | none (Bot API 8.0) |
+| `fullscreenFailed` | object `{ error: String }` (Bot API 8.0) |
+| `homeScreenAdded` | none (Bot API 8.0) |
+| `homeScreenChecked` | object `{ status: String }` (Bot API 8.0) |
+| `accelerometerStarted` | none (Bot API 8.0) |
+| `accelerometerStopped` | none (Bot API 8.0) |
+| `accelerometerChanged` | none, values via `Accelerometer.x/y/z` (Bot API 8.0) |
+| `accelerometerFailed` | object `{ error: String }` (Bot API 8.0) |
+| `deviceOrientationStarted` | none (Bot API 8.0) |
+| `deviceOrientationStopped` | none (Bot API 8.0) |
+| `deviceOrientationChanged` | none, values via `DeviceOrientation.alpha/beta/gamma` (Bot API 8.0) |
+| `deviceOrientationFailed` | object `{ error: String }` (Bot API 8.0) |
+| `gyroscopeStarted` | none (Bot API 8.0) |
+| `gyroscopeStopped` | none (Bot API 8.0) |
+| `gyroscopeChanged` | none, values via `Gyroscope.x/y/z` (Bot API 8.0) |
+| `gyroscopeFailed` | object `{ error: String }` (Bot API 8.0) |
+| `shareMessageSent` | none (Bot API 8.0) |
+| `shareMessageFailed` | object `{ error: String }` (Bot API 8.0) |
+| `emojiStatusSet` | none (Bot API 8.0) |
+| `emojiStatusFailed` | object `{ error: String }` (Bot API 8.0) |
+| `emojiStatusAccessRequested` | object `{ status: String }` (Bot API 8.0) |
+| `fileDownloadRequested` | object `{ status: String }` (Bot API 8.0) |
 
 ## Remaining WebApp Features
 
