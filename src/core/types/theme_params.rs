@@ -212,3 +212,237 @@ pub fn apply_default_theme() -> Result<(), JsValue> {
     let theme = TelegramThemeParams::default();
     theme.apply_to_root()
 }
+
+#[cfg(test)]
+mod native_tests {
+    use serde_json::{Value, json};
+
+    use super::TelegramThemeParams;
+
+    fn every_parameter() -> Value {
+        json!({
+            "bg_color": "#ffffff",
+            "text_color": "#000000",
+            "hint_color": "#777777",
+            "link_color": "#0088cc",
+            "button_color": "#3390ec",
+            "button_text_color": "#ffffff",
+            "secondary_bg_color": "#ececec",
+            "header_bg_color": "#ffffff",
+            "bottom_bar_bg_color": "#ffffff",
+            "accent_text_color": "#3390ec",
+            "section_bg_color": "#ffffff",
+            "section_header_text_color": "#777777",
+            "section_separator_color": "#e0e0e0",
+            "subtitle_text_color": "#777777",
+            "destructive_text_color": "#e53935"
+        })
+    }
+
+    fn expected_names() -> Vec<String> {
+        [
+            "--tg-theme-bg-color",
+            "--tg-theme-text-color",
+            "--tg-theme-hint-color",
+            "--tg-theme-link-color",
+            "--tg-theme-button-color",
+            "--tg-theme-button-text-color",
+            "--tg-theme-secondary-bg-color",
+            "--tg-theme-header-bg-color",
+            "--tg-theme-bottom-bar-bg-color",
+            "--tg-theme-accent-text-color",
+            "--tg-theme-section-bg-color",
+            "--tg-theme-section-header-text-color",
+            "--tg-theme-section-separator-color",
+            "--tg-theme-subtitle-text-color",
+            "--tg-theme-destructive-text-color"
+        ]
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect()
+    }
+
+    fn parse(payload: Value) -> TelegramThemeParams {
+        serde_json::from_value(payload).expect("theme payload")
+    }
+
+    #[test]
+    fn deserializes_every_theme_parameter() {
+        let theme = parse(every_parameter());
+        assert_eq!(theme.bg_color.as_deref(), Some("#ffffff"));
+        assert_eq!(theme.text_color.as_deref(), Some("#000000"));
+        assert_eq!(theme.hint_color.as_deref(), Some("#777777"));
+        assert_eq!(theme.link_color.as_deref(), Some("#0088cc"));
+        assert_eq!(theme.button_color.as_deref(), Some("#3390ec"));
+        assert_eq!(theme.button_text_color.as_deref(), Some("#ffffff"));
+        assert_eq!(theme.secondary_bg_color.as_deref(), Some("#ececec"));
+        assert_eq!(theme.header_bg_color.as_deref(), Some("#ffffff"));
+        assert_eq!(theme.bottom_bar_bg_color.as_deref(), Some("#ffffff"));
+        assert_eq!(theme.accent_text_color.as_deref(), Some("#3390ec"));
+        assert_eq!(theme.section_bg_color.as_deref(), Some("#ffffff"));
+        assert_eq!(theme.section_header_text_color.as_deref(), Some("#777777"));
+        assert_eq!(theme.section_separator_color.as_deref(), Some("#e0e0e0"));
+        assert_eq!(theme.subtitle_text_color.as_deref(), Some("#777777"));
+        assert_eq!(theme.destructive_text_color.as_deref(), Some("#e53935"));
+    }
+
+    #[test]
+    fn empty_payload_leaves_every_parameter_unset() {
+        let theme = parse(json!({}));
+        assert_eq!(theme, TelegramThemeParams::default());
+        assert!(theme.css_vars().is_empty());
+    }
+
+    #[test]
+    fn partial_payload_only_fills_the_present_parameters() {
+        let theme = parse(json!({ "bg_color": "#112233" }));
+        assert_eq!(theme.bg_color.as_deref(), Some("#112233"));
+        assert_eq!(theme.text_color, None);
+        assert_eq!(theme.destructive_text_color, None);
+    }
+
+    #[test]
+    fn unknown_payload_keys_are_ignored() {
+        let mut payload = every_parameter();
+        payload
+            .as_object_mut()
+            .expect("object")
+            .insert("future_color".to_string(), json!("#000000"));
+        let theme = parse(payload);
+        assert_eq!(theme.css_vars().len(), 15);
+    }
+
+    #[test]
+    fn css_vars_maps_every_present_parameter_to_a_custom_property() {
+        let theme = parse(every_parameter());
+        let vars = theme.css_vars();
+        let mut names: Vec<String> = vars.keys().cloned().collect();
+        names.sort();
+        let mut expected = expected_names();
+        expected.sort();
+        assert_eq!(names, expected);
+        assert_eq!(
+            vars.get("--tg-theme-bg-color").map(String::as_str),
+            Some("#ffffff")
+        );
+        assert_eq!(
+            vars.get("--tg-theme-destructive-text-color")
+                .map(String::as_str),
+            Some("#e53935")
+        );
+    }
+
+    #[test]
+    fn css_vars_skips_parameters_the_client_did_not_send() {
+        let theme = parse(json!({ "hint_color": "#abcabc" }));
+        let vars = theme.css_vars();
+        assert_eq!(vars.len(), 1);
+        assert_eq!(
+            vars.get("--tg-theme-hint-color").map(String::as_str),
+            Some("#abcabc")
+        );
+    }
+
+    #[test]
+    fn into_css_vars_returns_the_same_map_as_css_vars() {
+        let borrowed = parse(every_parameter()).css_vars();
+        let owned = parse(every_parameter()).into_css_vars();
+        assert_eq!(owned, borrowed);
+    }
+
+    #[test]
+    fn to_map_lists_every_present_parameter_exactly_once() {
+        let theme = parse(every_parameter());
+        let mut pairs = theme.to_map();
+        pairs.sort();
+        assert_eq!(pairs.len(), 15);
+        assert!(
+            pairs
+                .iter()
+                .all(|(name, value)| name.starts_with("--tg-theme-") && value.starts_with('#'))
+        );
+    }
+
+    #[test]
+    fn default_theme_produces_no_css_vars_and_an_empty_map() {
+        let theme = TelegramThemeParams::default();
+        assert_eq!(theme.css_vars().len(), 0);
+        assert_eq!(theme.to_map().len(), 0);
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod browser_tests {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+    use web_sys::window;
+
+    use super::{TelegramThemeParams, apply_default_theme};
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    fn root_style() -> web_sys::CssStyleDeclaration {
+        let element = window()
+            .expect("window")
+            .document()
+            .expect("document")
+            .document_element()
+            .expect("document element");
+        let html = element.dyn_ref::<web_sys::HtmlElement>().expect("html");
+        html.style()
+    }
+
+    #[wasm_bindgen_test]
+    fn apply_to_root_writes_the_theme_custom_properties() {
+        let theme = TelegramThemeParams {
+            bg_color: Some("#ffffff".into()),
+            text_color: Some("#000000".into()),
+            ..Default::default()
+        };
+        theme.apply_to_root().expect("apply to root");
+
+        let style = root_style();
+        assert_eq!(
+            style
+                .get_property_value("--tg-theme-bg-color")
+                .expect("get bg")
+                .as_str(),
+            "#ffffff"
+        );
+        assert_eq!(
+            style
+                .get_property_value("--tg-theme-text-color")
+                .expect("get text")
+                .as_str(),
+            "#000000"
+        );
+
+        let _ = style.remove_property("--tg-theme-bg-color");
+        let _ = style.remove_property("--tg-theme-text-color");
+    }
+
+    #[wasm_bindgen_test]
+    fn apply_to_root_writes_nothing_for_an_empty_theme() {
+        let theme = TelegramThemeParams::default();
+        theme.apply_to_root().expect("apply empty");
+        let style = root_style();
+        assert!(
+            style
+                .get_property_value("--tg-theme-link-color")
+                .expect("get link")
+                .is_empty()
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn apply_default_theme_leaves_the_root_untouched() {
+        apply_default_theme().expect("apply default theme");
+        let style = root_style();
+        assert!(
+            style
+                .get_property_value("--tg-theme-bg-color")
+                .expect("get bg")
+                .is_empty()
+        );
+    }
+}
