@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.2](https://github.com/RAprogramm/telegram-webapp-sdk/compare/v0.13.1...v0.13.2) - 2026-12-23
+
+### Added
+
+- bind the remaining documented WebApp members
+- fail the build on untracked WebApp members
+
+### CI/CD
+
+- deps(ci)(deps): bump Swatinem/rust-cache
+- deps(ci)(deps): bump the ci-minor-patch group across 1 directory with 2 updates
+- bump action pins, group rolling-ref updates, refresh the lockfile
+- build cargo-codspeed from crates.io
+- install cargo-codspeed with cargo-binstall
+- pin the cargo-codspeed version in the benchmark job
+- measure wasm coverage from the browser test run
+- keep the vendored runtime out of the coverage denominator
+- instrument the leptos feature in the wasm coverage job
+- verify cargo-codspeed by its output, not its exit status
+- exclude the manifest alias that breaks grouped cargo updates
+
+### Changed
+
+- cover the telegram theme parameter mapping
+- cover the mock webapp environment injection
+- cover the yew hooks and native button components
+- cover the bottom, back, settings and main button bindings
+- cover the permissions, navigation and dialog bindings
+- cover the leptos button components and reactive hooks
+- cover the viewport bindings, the logger and the task help text
+- cover the yew button components and their unmount cleanup
+- cover the leptos bottom button failure paths
+- cover the serverless error hints and the wire-type mappings
+- cover the yew context polling hook in its own binary
+- cover the broken bridge error paths in init and events
+- cover the leptos button failures and the yew hook fallbacks
+- cover the sensor constructors, the haptic table and the yew button fallbacks
+- run the doc checks against a scratch root and cover the late context hook
+- cover the not-callable storage methods and the async bridge failures
+- cover the event handle drop when the bridge refuses the lookup
+- cover the theme params lookup the bridge refuses
+
+### Dependencies
+
+- deps(cargo)(deps): bump the cargo-minor-patch group across 1 directory with 2 updates
+
+### Documentation
+
+- record the full documented WebApp surface
+
+### Fixed
+
+- probe the Mini Apps docs for the latest WebApp API version
+- send serverless payloads as plain JSON objects
+
+### Maintenance
+
+- take the lockfile refresh cargo produced
+- build the library as an rlib
+- refresh the lockfile
+- vendor the minicov profiling runtime for wasm coverage
+- license the vendored profiling runtime
+
 ## [0.13.1](https://github.com/RAprogramm/telegram-webapp-sdk/compare/v0.13.0...v0.13.1) - 2026-11-15
 
 ### CI/CD
