@@ -9,16 +9,13 @@
 //! fails (locally and in CI) as soon as a listed name disappears from the
 //! bridge, pointing at exactly which entries drifted.
 
-use std::{collections::HashSet, fs, path::Path, time::Duration};
+use std::{collections::HashSet, fs, path::Path};
 
 use regex::Regex;
-use reqwest::blocking::Client;
 
-use crate::{TaskError, io_error, repo_root};
+use crate::{TaskError, fetch_cached, io_error, repo_root};
 
 const BRIDGE_URL: &str = "https://telegram.org/js/telegram-web-app.js";
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Runs the conformance check.
 ///
@@ -60,9 +57,8 @@ pub fn run(js_file: Option<&Path>) -> Result<(), TaskError> {
 
 /// Collects every API name claimed by the checklist: `- [x] name` entries
 /// (skipping the `WebAppInitData` section, whose fields the bridge parses
-/// generically and never names) and the event names of the background-event
-/// table.
-fn checklist_items(markdown: &str) -> Result<Vec<String>, TaskError> {
+/// generically and never names) and the event names of the event tables.
+pub fn checklist_items(markdown: &str) -> Result<Vec<String>, TaskError> {
     let entry = build_regex(r"^- \[[x ]\] (?P<name>[A-Za-z_][A-Za-z0-9_]*)")?;
     let event = build_regex(r"^\| `(?P<name>[A-Za-z_][A-Za-z0-9_]*)` \|")?;
     let mut items = Vec::new();
@@ -116,55 +112,7 @@ fn fetch_bridge(root: &Path) -> Result<String, TaskError> {
         .join("target")
         .join("conformance")
         .join("telegram-web-app.js");
-    let client = Client::builder()
-        .user_agent(format!(
-            "{}/{} (+https://github.com/RAprogramm/telegram-webapp-sdk)",
-            env!("CARGO_PKG_NAME"),
-            env!("CARGO_PKG_VERSION")
-        ))
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(REQUEST_TIMEOUT)
-        .build()
-        .map_err(|error| TaskError::ConformanceFetch {
-            url: BRIDGE_URL.to_string(),
-            error
-        })?;
-    match client
-        .get(BRIDGE_URL)
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
-    {
-        Ok(response) => match response.text() {
-            Ok(body) => {
-                write_cached_bridge(&cache, &body)?;
-                Ok(body)
-            }
-            Err(error) => Err(TaskError::ConformanceFetch {
-                url: BRIDGE_URL.to_string(),
-                error
-            })
-        },
-        Err(error) => match fs::read_to_string(&cache) {
-            Ok(cached) => {
-                eprintln!(
-                    "conformance: could not fetch {BRIDGE_URL} ({error}); using cached copy at {}",
-                    cache.display()
-                );
-                Ok(cached)
-            }
-            Err(_) => Err(TaskError::ConformanceFetch {
-                url: BRIDGE_URL.to_string(),
-                error
-            })
-        }
-    }
-}
-
-fn write_cached_bridge(cache: &Path, body: &str) -> Result<(), TaskError> {
-    if let Some(parent) = cache.parent() {
-        fs::create_dir_all(parent).map_err(|error| io_error("create", parent, error))?;
-    }
-    fs::write(cache, body).map_err(|error| io_error("write", cache, error))
+    fetch_cached(BRIDGE_URL, &cache)
 }
 
 fn read_to_string(path: &Path) -> Result<String, TaskError> {

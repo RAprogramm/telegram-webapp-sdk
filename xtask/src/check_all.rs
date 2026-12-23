@@ -48,6 +48,11 @@ const STEPS: &[(&str, &str, &[&str])] = &[
         &["run", "-p", "xtask", "--", "conformance"]
     ),
     (
+        "coverage",
+        "cargo",
+        &["run", "-p", "xtask", "--", "coverage"]
+    ),
+    (
         "docs-check",
         "cargo",
         &["run", "-p", "xtask", "--", "docs-check"]

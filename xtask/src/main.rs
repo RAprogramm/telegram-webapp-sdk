@@ -18,13 +18,20 @@
 use std::{
     env,
     ffi::OsString,
-    path::{Path, PathBuf}
+    fs,
+    path::{Path, PathBuf},
+    time::Duration
 };
 
 use masterror::Error;
+use reqwest::blocking::Client;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 mod check_all;
 mod conformance;
+mod coverage;
 mod docs_check;
 mod site;
 
@@ -79,8 +86,10 @@ pub enum TaskError {
     ChecksFailed { failed: String },
     #[error("WEBAPP_API.md lists entries absent from the official bridge: {missing}")]
     ConformanceDrift { missing: String },
-    #[error("failed to fetch the bridge script from {url}: {error}")]
-    ConformanceFetch {
+    #[error("WEBAPP_API.md misses members the official documentation lists: {missing}")]
+    CoverageGap { missing: String },
+    #[error("failed to fetch {url}: {error}")]
+    Fetch {
         url:   String,
         #[source]
         error: reqwest::Error
@@ -100,6 +109,7 @@ fn main() -> Result<(), TaskError> {
     match command.as_str() {
         "check-all" => check_all::run(),
         "conformance" => conformance::run(parse_conformance_js(args)?.as_deref()),
+        "coverage" => coverage::run(parse_coverage_docs(args)?.as_deref()),
         "docs-check" => docs_check::run(),
         "site" => site::run(parse_site_out(args)?.as_deref()),
         "help" | "--help" | "-h" => {
@@ -160,6 +170,31 @@ fn parse_conformance_js<I: Iterator<Item = OsString>>(
     Ok(js)
 }
 
+/// Parses the optional `--docs FILE` option of the `coverage` subcommand.
+///
+/// Returns the explicit documentation path, or `None` when the page should be
+/// downloaded (with cache fallback).
+fn parse_coverage_docs<I: Iterator<Item = OsString>>(
+    args: I
+) -> Result<Option<PathBuf>, TaskError> {
+    let mut iter = args;
+    let mut docs: Option<PathBuf> = None;
+    while let Some(arg) = iter.next() {
+        let text = arg.to_string_lossy().into_owned();
+        if text == "--docs" {
+            let value = iter.next().ok_or_else(|| TaskError::MissingOptionValue {
+                option: "--docs".to_string()
+            })?;
+            docs = Some(PathBuf::from(value));
+        } else {
+            return Err(TaskError::UnknownOption {
+                option: text
+            });
+        }
+    }
+    Ok(docs)
+}
+
 /// Returns the workspace root directory (the parent of the xtask package).
 ///
 /// Relies on `CARGO_MANIFEST_DIR`, which cargo sets for the running binary.
@@ -186,6 +221,67 @@ pub fn io_error(action: &str, path: &Path, error: std::io::Error) -> TaskError {
     }
 }
 
+/// Fetches `url`, storing the body at `cache` and falling back to that cache
+/// when the network is unreachable.
+///
+/// Every successful fetch rewrites the cache, so an offline run still sees the
+/// body the last online run downloaded.
+///
+/// # Errors
+/// Returns [`TaskError::Fetch`] when the request fails and no cached body
+/// exists, or [`TaskError::Io`] when the cache cannot be written.
+pub(crate) fn fetch_cached(url: &str, cache: &Path) -> Result<String, TaskError> {
+    let client = Client::builder()
+        .user_agent(format!(
+            "{}/{} (+https://github.com/RAprogramm/telegram-webapp-sdk)",
+            env!("CARGO_PKG_NAME"),
+            env!("CARGO_PKG_VERSION")
+        ))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(|error| TaskError::Fetch {
+            url: url.to_string(),
+            error
+        })?;
+    match client
+        .get(url)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+    {
+        Ok(response) => match response.text() {
+            Ok(body) => {
+                write_cache(cache, &body)?;
+                Ok(body)
+            }
+            Err(error) => Err(TaskError::Fetch {
+                url: url.to_string(),
+                error
+            })
+        },
+        Err(error) => match fs::read_to_string(cache) {
+            Ok(cached) => {
+                eprintln!(
+                    "could not fetch {url} ({error}); using cached copy at {}",
+                    cache.display()
+                );
+                Ok(cached)
+            }
+            Err(_) => Err(TaskError::Fetch {
+                url: url.to_string(),
+                error
+            })
+        }
+    }
+}
+
+fn write_cache(cache: &Path, body: &str) -> Result<(), TaskError> {
+    if let Some(parent) = cache.parent() {
+        fs::create_dir_all(parent).map_err(|error| io_error("create", parent, error))?;
+    }
+    fs::write(cache, body).map_err(|error| io_error("write", cache, error))
+}
+
 fn print_usage() {
     println!(
         "xtask — development tasks for telegram-webapp-sdk
@@ -194,6 +290,9 @@ Commands:
   check-all             run the full local mirror of the CI verification suite
   conformance [--js F]  verify every WEBAPP_API.md entry exists in the official
                         telegram-web-app.js bridge (F: local bridge copy)
+  coverage [--docs F]   verify every member the official Mini Apps
+                        documentation lists is tracked in WEBAPP_API.md
+                        (F: local copy of the documentation page)
   docs-check            verify API paths referenced in README/wiki/skills exist
                         in the crate and the wiki sidebar is symmetric
   site [--out DIR]      build the multilingual docs site from wiki/ with mdBook
