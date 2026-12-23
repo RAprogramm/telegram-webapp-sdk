@@ -489,4 +489,25 @@ mod tests {
         let recorded: Vec<String> = calls.iter().filter_map(|value| value.as_string()).collect();
         assert_eq!(recorded, vec!["offClick".to_string()]);
     }
+
+    #[wasm_bindgen_test]
+    fn dropping_a_handle_whose_bridge_refuses_the_lookup_is_swallowed() {
+        let target = Object::new();
+        let calls = js_sys::Array::new();
+        let _ = Reflect::set(&target, &"calls".into(), &calls);
+
+        let descriptor = Object::new();
+        let getter =
+            Function::new_with_args("", "this.calls.push('lookup'); throw new Error('boom');");
+        let _ = Reflect::set(&descriptor, &"get".into(), &getter);
+        let _ = Reflect::set(&descriptor, &"configurable".into(), &JsValue::from(true));
+        let _ = Reflect::define_property(&target, &"offClick".into(), &descriptor);
+
+        let handle: EventHandle<dyn FnMut()> =
+            EventHandle::new(target, "offClick", None, Closure::<dyn FnMut()>::new(|| ()));
+        drop(handle);
+
+        let recorded: Vec<String> = calls.iter().filter_map(|value| value.as_string()).collect();
+        assert_eq!(recorded, vec!["lookup".to_string()]);
+    }
 }
