@@ -8,7 +8,7 @@
 //! owns the full context lifecycle (uninitialized → initialized →
 //! already-initialized) and no other test touches the global context.
 
-use js_sys::{Object, Reflect};
+use js_sys::{Function, Object, Reflect};
 use telegram_webapp_sdk::{
     TelegramWebApp,
     core::{
@@ -198,5 +198,32 @@ fn init_reports_every_broken_bridge_shape() -> Result<(), JsValue> {
     install_raw(JsValue::from_str("auth_date=1&hash=x"), JsValue::NULL)?;
     init_failure("Failed to parse theme parameters")?;
 
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn init_reports_a_theme_params_lookup_the_bridge_refuses() -> Result<(), JsValue> {
+    let win = window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let telegram = Object::new();
+    let webapp = Object::new();
+
+    Reflect::set(
+        &webapp,
+        &"initData".into(),
+        &JsValue::from_str("auth_date=1&hash=x")
+    )?;
+
+    let descriptor = Object::new();
+    let getter = Function::new_with_args("", "throw new Error('bridge refused the lookup');");
+    Reflect::set(&descriptor, &"get".into(), &getter)?;
+    Reflect::set(&descriptor, &"configurable".into(), &JsValue::from(true))?;
+    Reflect::define_property(&webapp, &"themeParams".into(), &descriptor)?;
+
+    Reflect::set(&telegram, &"WebApp".into(), &webapp)?;
+    Reflect::set(&win, &"Telegram".into(), &telegram)?;
+
+    init_failure("Failed to parse theme parameters")?;
+
+    Reflect::delete_property(&win, &"Telegram".into())?;
     Ok(())
 }
