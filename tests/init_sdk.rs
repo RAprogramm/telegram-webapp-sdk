@@ -136,3 +136,67 @@ fn init_error_converts_to_jsvalue() {
             .starts_with("Browser window object is not available")
     );
 }
+
+fn install_raw(init_data: JsValue, theme_params: JsValue) -> Result<(), JsValue> {
+    let win = window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let telegram = Object::new();
+    let webapp = Object::new();
+
+    Reflect::set(&webapp, &"initData".into(), &init_data)?;
+    Reflect::set(&webapp, &"themeParams".into(), &theme_params)?;
+    Reflect::set(&telegram, &"WebApp".into(), &webapp)?;
+    Reflect::set(&win, &"Telegram".into(), &telegram)?;
+
+    Ok(())
+}
+
+fn init_failure(expected: &str) -> Result<(), JsValue> {
+    let error = init_sdk().expect_err("a broken bridge must fail");
+    let text = error.as_string().unwrap_or_default();
+    assert!(text.contains(expected), "expected {expected} in {text}");
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn init_reports_every_broken_bridge_shape() -> Result<(), JsValue> {
+    let win = window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let theme = JsValue::from(Object::new());
+
+    Reflect::set(&win, &"Telegram".into(), &JsValue::UNDEFINED)?;
+    init_failure("window.Telegram is undefined")?;
+
+    Reflect::set(&win, &"Telegram".into(), &Object::new())?;
+    init_failure("Telegram.WebApp is undefined")?;
+
+    install_raw(JsValue::from_f64(7.0), theme.clone())?;
+    init_failure("initData is not a string")?;
+
+    install_raw(
+        JsValue::from_str("auth_date=not-a-number&hash=x"),
+        theme.clone()
+    )?;
+    init_failure("Failed to parse initData")?;
+
+    install_raw(
+        JsValue::from_str("user=%7Bnot-json%7D&auth_date=1&hash=x"),
+        theme.clone()
+    )?;
+    init_failure("Failed to parse user")?;
+
+    install_raw(
+        JsValue::from_str("receiver=%7Bnot-json%7D&auth_date=1&hash=x"),
+        theme.clone()
+    )?;
+    init_failure("Failed to parse receiver")?;
+
+    install_raw(
+        JsValue::from_str("chat=%7Bnot-json%7D&auth_date=1&hash=x"),
+        theme.clone()
+    )?;
+    init_failure("Failed to parse chat")?;
+
+    install_raw(JsValue::from_str("auth_date=1&hash=x"), JsValue::NULL)?;
+    init_failure("Failed to parse theme parameters")?;
+
+    Ok(())
+}

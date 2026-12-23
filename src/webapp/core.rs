@@ -346,4 +346,71 @@ mod tests {
             .expect_err("rejected");
         assert_eq!(err.as_string().as_deref(), Some("boom"));
     }
+
+    #[wasm_bindgen_test]
+    fn send_data_and_ready_forward_to_the_bridge() {
+        let webapp = setup_webapp();
+        let send_data = Function::new_with_args("data", "this.sent = data;");
+        let ready = Function::new_with_args("", "this.ready_called = true;");
+        let _ = Reflect::set(&webapp, &"sendData".into(), &send_data);
+        let _ = Reflect::set(&webapp, &"ready".into(), &ready);
+
+        let app = TelegramWebApp::instance().expect("instance");
+        app.send_data("ping").expect("sendData");
+        app.ready().expect("ready");
+
+        assert_eq!(
+            Reflect::get(&webapp, &"sent".into())
+                .expect("sent")
+                .as_string()
+                .as_deref(),
+            Some("ping")
+        );
+        assert_eq!(
+            Reflect::get(&webapp, &"ready_called".into())
+                .expect("flag")
+                .as_bool(),
+            Some(true)
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn is_version_at_least_reports_a_bridge_without_the_method() {
+        setup_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+        let error = app
+            .is_version_at_least("7.7")
+            .expect_err("the method is missing");
+        assert_eq!(
+            error.as_string().as_deref(),
+            Some("isVersionAtLeast is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn invoke_custom_method_reports_a_bridge_without_the_method() {
+        setup_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+        let error = app
+            .invoke_custom_method_with_callback("doStuff", &JsValue::NULL, |_| ())
+            .expect_err("the method is missing");
+        assert_eq!(
+            error.as_string().as_deref(),
+            Some("invokeCustomMethod is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn the_async_invoke_reports_a_bridge_without_the_method() {
+        setup_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+        let error = app
+            .invoke_custom_method("doStuff", &JsValue::NULL)
+            .await
+            .expect_err("the method is missing");
+        assert_eq!(
+            error.as_string().as_deref(),
+            Some("invokeCustomMethod is not a function")
+        );
+    }
 }

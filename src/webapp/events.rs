@@ -280,11 +280,14 @@ impl TelegramWebApp {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
     use js_sys::{Function, Object, Reflect};
+    use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
     use web_sys::window;
 
-    use crate::webapp::TelegramWebApp;
+    use crate::webapp::{TelegramWebApp, types::BackgroundEvent};
 
     wasm_bindgen_test_configure!(run_in_browser);
 
@@ -318,5 +321,71 @@ mod tests {
             !Reflect::has(&webapp, &"contentSafeAreaChanged".into()).unwrap_or(true),
             "callback should be removed"
         );
+    }
+
+    fn install_webapp_without_on_event() {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let _ = Reflect::set(
+            &webapp,
+            &"onEvent".into(),
+            &JsValue::from_str("not-a-function")
+        );
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+    }
+
+    fn failure<T>(result: Result<T, JsValue>) -> JsValue {
+        match result {
+            Ok(_) => panic!("the registration must fail"),
+            Err(error) => error
+        }
+    }
+
+    #[wasm_bindgen_test]
+    fn every_registration_reports_a_bridge_without_on_event() {
+        install_webapp_without_on_event();
+        let app = TelegramWebApp::instance().expect("instance");
+        let expected = JsValue::from_str("onEvent is not a function");
+
+        assert_eq!(failure(app.on_event("themeChanged", |_| ())), expected);
+        assert_eq!(
+            failure(app.on_background_event(BackgroundEvent::PopupClosed, |_| ())),
+            expected
+        );
+        assert_eq!(failure(app.on_theme_changed(|| {})), expected);
+        assert_eq!(failure(app.on_safe_area_changed(|| {})), expected);
+        assert_eq!(failure(app.on_content_safe_area_changed(|| {})), expected);
+        assert_eq!(failure(app.on_viewport_changed(|| {})), expected);
+        assert_eq!(failure(app.on_clipboard_text_received(|_| ())), expected);
+        assert_eq!(failure(app.on_invoice_closed(|_| ())), expected);
+    }
+
+    #[wasm_bindgen_test]
+    fn the_clipboard_callback_receives_the_received_text() {
+        let webapp = setup_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&received);
+
+        let handle = app
+            .on_clipboard_text_received(move |text| sink.borrow_mut().push(text))
+            .expect("subscribe");
+
+        let callback = Reflect::get(&webapp, &"clipboardTextReceived".into())
+            .expect("stored callback")
+            .dyn_into::<Function>()
+            .expect("the callback is callable");
+        callback
+            .call1(&JsValue::NULL, &JsValue::from_str("hello"))
+            .expect("the string fires");
+        callback
+            .call1(&JsValue::NULL, &JsValue::from_f64(1.0))
+            .expect("a non-string fires");
+
+        drop(handle);
+
+        assert_eq!(*received.borrow(), vec!["hello".to_string(), String::new()]);
     }
 }
