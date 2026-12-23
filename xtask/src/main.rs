@@ -301,3 +301,179 @@ Commands:
 "
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        ffi::OsString,
+        fs,
+        path::PathBuf,
+        process,
+        time::{SystemTime, UNIX_EPOCH}
+    };
+
+    use super::{
+        TaskError, fetch_cached, io_error, parse_conformance_js, parse_coverage_docs,
+        parse_site_out, repo_root, write_cache
+    };
+
+    fn args(items: &[&str]) -> std::vec::IntoIter<OsString> {
+        items
+            .iter()
+            .map(|item| OsString::from(*item))
+            .collect::<Vec<OsString>>()
+            .into_iter()
+    }
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or_else(|_| 0, |elapsed| elapsed.as_nanos());
+        let dir = std::env::temp_dir().join(format!("xtask-{tag}-{}-{unique}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    #[test]
+    fn site_out_reads_the_option_value() {
+        let out = parse_site_out(args(&["--out", "/tmp/site"])).expect("parsed");
+        assert_eq!(out, Some(PathBuf::from("/tmp/site")));
+    }
+
+    #[test]
+    fn site_out_without_the_option_falls_back_to_the_default() {
+        assert_eq!(parse_site_out(args(&[])).expect("no option"), None);
+    }
+
+    #[test]
+    fn site_out_rejects_an_unknown_option() {
+        assert!(matches!(
+            parse_site_out(args(&["--outdir", "/tmp"])),
+            Err(TaskError::UnknownOption { option }) if option == "--outdir"
+        ));
+    }
+
+    #[test]
+    fn site_out_requires_a_value_after_the_option() {
+        assert!(matches!(
+            parse_site_out(args(&["--out"])),
+            Err(TaskError::MissingOptionValue { option }) if option == "--out"
+        ));
+    }
+
+    #[test]
+    fn conformance_js_reads_the_option_value() {
+        let js = parse_conformance_js(args(&["--js", "bridge.js"])).expect("parsed");
+        assert_eq!(js, Some(PathBuf::from("bridge.js")));
+    }
+
+    #[test]
+    fn conformance_js_without_the_option_is_downloaded() {
+        assert_eq!(parse_conformance_js(args(&[])).expect("no option"), None);
+    }
+
+    #[test]
+    fn conformance_js_rejects_an_unknown_option() {
+        assert!(matches!(
+            parse_conformance_js(args(&["-j"])),
+            Err(TaskError::UnknownOption { option }) if option == "-j"
+        ));
+    }
+
+    #[test]
+    fn conformance_js_requires_a_value_after_the_option() {
+        assert!(matches!(
+            parse_conformance_js(args(&["--js"])),
+            Err(TaskError::MissingOptionValue { option }) if option == "--js"
+        ));
+    }
+
+    #[test]
+    fn coverage_docs_reads_the_option_value() {
+        let docs = parse_coverage_docs(args(&["--docs", "page.html"])).expect("parsed");
+        assert_eq!(docs, Some(PathBuf::from("page.html")));
+    }
+
+    #[test]
+    fn coverage_docs_without_the_option_is_downloaded() {
+        assert_eq!(parse_coverage_docs(args(&[])).expect("no option"), None);
+    }
+
+    #[test]
+    fn coverage_docs_rejects_an_unknown_option() {
+        assert!(matches!(
+            parse_coverage_docs(args(&["--doc"])),
+            Err(TaskError::UnknownOption { option }) if option == "--doc"
+        ));
+    }
+
+    #[test]
+    fn coverage_docs_requires_a_value_after_the_option() {
+        assert!(matches!(
+            parse_coverage_docs(args(&["--docs"])),
+            Err(TaskError::MissingOptionValue { option }) if option == "--docs"
+        ));
+    }
+
+    #[test]
+    fn repo_root_is_the_directory_above_the_package() {
+        let root = repo_root().expect("workspace root");
+        assert!(
+            root.join("Cargo.toml").is_file(),
+            "{} has no manifest",
+            root.display()
+        );
+    }
+
+    #[test]
+    fn io_error_keeps_the_action_and_the_path() {
+        let error = io_error(
+            "read",
+            std::path::Path::new("WEBAPP_API.md"),
+            std::io::Error::new(std::io::ErrorKind::NotFound, "gone")
+        );
+        match error {
+            TaskError::Io {
+                action,
+                path,
+                ..
+            } => {
+                assert_eq!(action, "read");
+                assert_eq!(path, "WEBAPP_API.md");
+            }
+            other => panic!("unexpected error: {other:?}")
+        }
+    }
+
+    #[test]
+    fn write_cache_creates_the_parent_directory() {
+        let dir = scratch_dir("write-cache");
+        let cache = dir.join("nested").join("body.txt");
+        write_cache(&cache, "cached body").expect("written");
+        assert_eq!(fs::read_to_string(&cache).expect("read"), "cached body");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fetch_cached_falls_back_to_the_cache_when_the_url_fails() {
+        let dir = scratch_dir("fetch-cached");
+        let cache = dir.join("bridge.js");
+        write_cache(&cache, "cached bridge").expect("written");
+
+        let body =
+            fetch_cached("http://127.0.0.1:1/telegram-web-app.js", &cache).expect("cached body");
+        assert_eq!(body, "cached bridge");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fetch_cached_reports_a_failure_without_a_cache() {
+        let dir = scratch_dir("fetch-missing");
+        let cache = dir.join("absent.js");
+        let error = fetch_cached("http://127.0.0.1:1/telegram-web-app.js", &cache)
+            .expect_err("unreachable");
+        assert!(matches!(error, TaskError::Fetch { .. }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
