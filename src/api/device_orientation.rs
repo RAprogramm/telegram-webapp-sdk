@@ -19,7 +19,7 @@ pub struct Orientation {
 }
 
 impl Orientation {
-    #[allow(dead_code)]
+    /// Creates a new [`Orientation`] instance.
     const fn new(alpha: f64, beta: f64, gamma: f64) -> Self {
         Self {
             alpha,
@@ -80,11 +80,7 @@ pub fn get_orientation() -> Option<Orientation> {
     let alpha = Reflect::get(&orientation, &"alpha".into()).ok()?.as_f64()?;
     let beta = Reflect::get(&orientation, &"beta".into()).ok()?.as_f64()?;
     let gamma = Reflect::get(&orientation, &"gamma".into()).ok()?.as_f64()?;
-    Some(Orientation {
-        alpha,
-        beta,
-        gamma
-    })
+    Some(Orientation::new(alpha, beta, gamma))
 }
 
 /// Returns whether device orientation tracking is currently active.

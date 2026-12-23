@@ -232,4 +232,89 @@ mod tests {
             "the callback outlived the component"
         );
     }
+
+    fn install_button(hide_throws: bool, off_click_throws: bool) -> Object {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let button = Object::new();
+
+        let show = Function::new_with_args("", "this.calls.push('show');");
+        let _ = Reflect::set(&button, &"show".into(), &show);
+
+        let hide = if hide_throws {
+            Function::new_with_args("", "this.calls.push('hide'); throw new Error('boom');")
+        } else {
+            Function::new_with_args("", "this.calls.push('hide');")
+        };
+        let _ = Reflect::set(&button, &"hide".into(), &hide);
+
+        let on_click = Function::new_with_args("cb", "this.cb = cb;");
+        let _ = Reflect::set(&button, &"onClick".into(), &on_click);
+
+        let off_click = if off_click_throws {
+            Function::new_with_args("", "this.calls.push('offClick'); throw new Error('boom');")
+        } else {
+            Function::new_with_args("", "this.calls.push('offClick'); this.cb = undefined;")
+        };
+        let _ = Reflect::set(&button, &"offClick".into(), &off_click);
+
+        let _ = Reflect::set(&button, &"calls".into(), &js_sys::Array::new());
+        let _ = Reflect::set(&webapp, &"SettingsButton".into(), &button);
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+        button
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_missing_bridge_renders_without_touching_anything() {
+        let _ = Reflect::set(
+            &window().expect("window"),
+            &"Telegram".into(),
+            &JsValue::UNDEFINED
+        );
+        let handle = render_with(true, Callback::from(|()| ()));
+        settle().await;
+        handle.destroy();
+        settle().await;
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn unmounting_retries_a_callback_that_cannot_be_removed() {
+        let button = install_button(false, true);
+        let handle = render_with(true, Callback::from(|()| ()));
+        settle().await;
+
+        handle.destroy();
+        settle().await;
+
+        assert_eq!(
+            calls(&button),
+            vec![
+                "show".to_string(),
+                "offClick".to_string(),
+                "offClick".to_string(),
+                "hide".to_string()
+            ]
+        );
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn unmounting_reports_a_button_that_cannot_be_hidden() {
+        let button = install_button(true, false);
+        let handle = render_with(true, Callback::from(|()| ()));
+        settle().await;
+
+        handle.destroy();
+        settle().await;
+
+        assert_eq!(
+            calls(&button),
+            vec![
+                "show".to_string(),
+                "offClick".to_string(),
+                "hide".to_string()
+            ]
+        );
+    }
 }

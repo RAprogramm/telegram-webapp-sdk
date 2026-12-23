@@ -190,4 +190,41 @@ mod tests {
         let flag = Reflect::get(&haptic, &"selection_called".into()).unwrap();
         assert!(flag.as_bool().unwrap());
     }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn every_style_and_notification_reaches_js_under_its_own_name() {
+        let haptic = setup_haptic();
+        let seen = js_sys::Array::new();
+        let _ = Reflect::set(&haptic, &"seen".into(), &seen);
+        let capture = js_sys::Function::new_with_args("value", "this.seen.push(String(value));");
+        let _ = Reflect::set(&haptic, &"impactOccurred".into(), &capture);
+        let _ = Reflect::set(&haptic, &"notificationOccurred".into(), &capture);
+
+        for style in [
+            HapticImpactStyle::Light,
+            HapticImpactStyle::Medium,
+            HapticImpactStyle::Heavy,
+            HapticImpactStyle::Rigid,
+            HapticImpactStyle::Soft
+        ] {
+            impact_occurred(style).expect("impact reaches js");
+        }
+        for ty in [
+            HapticNotificationType::Error,
+            HapticNotificationType::Success,
+            HapticNotificationType::Warning
+        ] {
+            notification_occurred(ty).expect("notification reaches js");
+        }
+
+        let recorded: Vec<String> = seen.iter().filter_map(|value| value.as_string()).collect();
+        assert_eq!(
+            recorded,
+            [
+                "light", "medium", "heavy", "rigid", "soft", "error", "success", "warning"
+            ]
+            .map(String::from)
+        );
+    }
 }

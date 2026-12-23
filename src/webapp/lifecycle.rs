@@ -282,6 +282,7 @@ impl TelegramWebApp {
 #[cfg(test)]
 mod tests {
     use js_sys::{Function, Object, Reflect};
+    use wasm_bindgen::JsValue;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
     use web_sys::window;
 
@@ -330,5 +331,54 @@ mod tests {
         let opts = Reflect::get(&webapp, &"captured_close".into()).expect("captured");
         let val = Reflect::get(&opts, &"return_back".into()).expect("field");
         assert!(val.is_undefined());
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn expand_and_close_forward_to_the_bridge() {
+        let webapp = setup_webapp();
+        let calls = js_sys::Array::new();
+        let _ = Reflect::set(&webapp, &"calls".into(), &calls);
+        for method in ["expand", "close"] {
+            let capture = Function::new_with_args("", &format!("this.calls.push('{method}');"));
+            let _ = Reflect::set(&webapp, &method.into(), &capture);
+        }
+
+        let app = TelegramWebApp::instance().expect("instance");
+        app.expand().expect("expand");
+        app.close().expect("close");
+
+        let recorded: Vec<String> = calls.iter().filter_map(|value| value.as_string()).collect();
+        assert_eq!(recorded, ["expand".to_string(), "close".to_string()]);
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn expand_and_close_report_a_bridge_without_the_methods() {
+        let _webapp = setup_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert_eq!(
+            app.expand().expect_err("no expand").as_string().as_deref(),
+            Some("not a function")
+        );
+        assert_eq!(
+            app.close().expect_err("no close").as_string().as_deref(),
+            Some("not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn close_with_options_reports_a_close_that_is_not_a_function() {
+        let webapp = setup_webapp();
+        let _ = Reflect::set(&webapp, &"close".into(), &JsValue::from(7));
+
+        let app = TelegramWebApp::instance().expect("instance");
+        let err = app
+            .close_with_options(&CloseOptions::default())
+            .expect_err("close is not callable");
+
+        assert_eq!(err.as_string().as_deref(), Some("close is not a function"));
     }
 }

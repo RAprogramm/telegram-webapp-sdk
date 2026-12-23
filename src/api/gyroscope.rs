@@ -19,7 +19,7 @@ pub struct AngularVelocity {
 }
 
 impl AngularVelocity {
-    #[allow(dead_code)]
+    /// Creates a new [`AngularVelocity`] instance.
     const fn new(x: f64, y: f64, z: f64) -> Self {
         Self {
             x,
@@ -80,11 +80,7 @@ pub fn get_angular_velocity() -> Option<AngularVelocity> {
     let x = Reflect::get(&gyro, &"x".into()).ok()?.as_f64()?;
     let y = Reflect::get(&gyro, &"y".into()).ok()?.as_f64()?;
     let z = Reflect::get(&gyro, &"z".into()).ok()?.as_f64()?;
-    Some(AngularVelocity {
-        x,
-        y,
-        z
-    })
+    Some(AngularVelocity::new(x, y, z))
 }
 
 /// Returns whether gyroscope tracking is currently active.

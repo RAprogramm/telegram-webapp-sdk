@@ -548,4 +548,71 @@ mod tests {
         let _ = setup_biometric();
         assert!(device_id().is_err());
     }
+
+    fn recorder(webapp_method: &str) -> Object {
+        let biom = setup_biometric();
+        let seen = js_sys::Array::new();
+        let _ = Reflect::set(&biom, &"seen".into(), &seen);
+        let record = js_sys::Function::new_with_args(
+            "reason, key, options",
+            "this.seen.push([String(reason), String(key), String(options)].join('|'));"
+        );
+        let _ = Reflect::set(&biom, &webapp_method.into(), &record);
+        biom
+    }
+
+    fn seen_of(biom: &Object) -> Vec<String> {
+        let seen = Reflect::get(biom, &"seen".into()).expect("call log");
+        seen.dyn_into::<js_sys::Array>()
+            .expect("call log array")
+            .iter()
+            .filter_map(|value| value.as_string())
+            .collect()
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn request_access_covers_every_argument_combination() {
+        let biom = recorder("requestAccess");
+        let options = js_sys::Array::new();
+
+        assert!(request_access("abc", Some("why"), Some(&options)).is_ok());
+        assert!(request_access("abc", Some("why"), None).is_ok());
+        assert!(request_access("abc", None, Some(&options)).is_ok());
+        assert!(request_access("abc", None, None).is_ok());
+
+        assert_eq!(
+            seen_of(&biom),
+            [
+                "why|abc|",
+                "why|abc|undefined",
+                "undefined|abc|",
+                "undefined|abc|undefined"
+            ]
+            .map(String::from)
+        );
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn authenticate_covers_every_argument_combination() {
+        let biom = recorder("authenticate");
+        let options = js_sys::Array::new();
+
+        assert!(authenticate("abc", Some("why"), Some(&options)).is_ok());
+        assert!(authenticate("abc", Some("why"), None).is_ok());
+        assert!(authenticate("abc", None, Some(&options)).is_ok());
+        assert!(authenticate("abc", None, None).is_ok());
+
+        assert_eq!(
+            seen_of(&biom),
+            [
+                "why|abc|",
+                "why|abc|undefined",
+                "undefined|abc|",
+                "undefined|abc|undefined"
+            ]
+            .map(String::from)
+        );
+    }
 }

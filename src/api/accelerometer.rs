@@ -20,7 +20,6 @@ pub struct Acceleration {
 
 impl Acceleration {
     /// Creates a new [`Acceleration`] instance.
-    #[allow(dead_code)]
     const fn new(x: f64, y: f64, z: f64) -> Self {
         Self {
             x,
@@ -81,11 +80,7 @@ pub fn get_acceleration() -> Option<Acceleration> {
     let x = Reflect::get(&accel, &"x".into()).ok()?.as_f64()?;
     let y = Reflect::get(&accel, &"y".into()).ok()?.as_f64()?;
     let z = Reflect::get(&accel, &"z".into()).ok()?.as_f64()?;
-    Some(Acceleration {
-        x,
-        y,
-        z
-    })
+    Some(Acceleration::new(x, y, z))
 }
 
 /// Returns whether accelerometer tracking is currently active.
