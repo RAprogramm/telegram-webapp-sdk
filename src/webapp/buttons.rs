@@ -1050,3 +1050,833 @@ impl TelegramWebApp {
         self.call0("hideKeyboard")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use js_sys::{Array, Function, Object, Reflect};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+    use web_sys::window;
+
+    use crate::webapp::{
+        TelegramWebApp,
+        types::{
+            BottomButton, BottomButtonParams, SecondaryButtonParams, SecondaryButtonPosition
+        }
+    };
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    const BUTTON_METHODS: [&str; 9] = [
+        "show",
+        "hide",
+        "setText",
+        "setIconCustomEmojiId",
+        "enable",
+        "disable",
+        "showProgress",
+        "hideProgress",
+        "setParams"
+    ];
+
+    /// Builds a fresh `window.Telegram.WebApp` and returns it.
+    fn install_webapp() -> Object {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        Reflect::set(&win, &"Telegram".into(), &telegram).expect("set Telegram");
+        Reflect::set(&telegram, &"WebApp".into(), &webapp).expect("set WebApp");
+        webapp
+    }
+
+    /// Installs an object under `name` on `webapp` whose listed methods record
+    /// every call into a `calls` array, plus `onClick`/`offClick` hooks.
+    fn install_fake(webapp: &Object, name: &str, methods: &[&str]) -> Object {
+        let fake = Object::new();
+        Reflect::set(&fake, &"calls".into(), &Array::new().into()).expect("create call log");
+        let suffix = "args.length ? '=' + JSON.stringify(args[0]) : ''";
+        for &method in methods {
+            let body = format!("this.calls.push('{method}' + ({suffix}));");
+            let recorder = Function::new_with_args("...args", &body);
+            Reflect::set(&fake, &method.into(), &recorder.into()).expect("install method");
+        }
+        for (method, extra) in [("onClick", "this.handler = cb;"), ("offClick", "")] {
+            let body = format!("this.calls.push('{method}'); {extra}");
+            let hook = Function::new_with_args("cb", &body);
+            Reflect::set(&fake, &method.into(), &hook.into()).expect("install click hook");
+        }
+        Reflect::set(webapp, &name.into(), &JsValue::from(fake.clone()))
+            .expect("install nested object");
+        fake
+    }
+
+    /// Assigns `value` to `property` on `target`.
+    fn add_property(target: &Object, property: &str, value: &JsValue) {
+        Reflect::set(target, &property.into(), value).expect("set property");
+    }
+
+    /// Makes reading `property` on `target` throw instead of returning a value.
+    fn add_throwing_getter(target: &Object, property: &str) {
+        let descriptor = Object::new();
+        let getter = Function::new_with_args("", "throw 'bridge refused the lookup';");
+        Reflect::set(&descriptor, &"get".into(), &getter.into()).expect("set getter");
+        Reflect::set(&descriptor, &"configurable".into(), &true.into()).expect("set configurable");
+        Reflect::define_property(target, &property.into(), &descriptor)
+            .expect("define throwing getter");
+    }
+
+    /// Replaces `method` on `target` with a function that throws.
+    fn add_throwing_method(target: &Object, method: &str, message: &str) {
+        let body = format!("throw '{message}';");
+        let thrower = Function::new_with_args("", &body);
+        Reflect::set(target, &method.into(), &thrower.into()).expect("install thrower");
+    }
+
+    /// Reads back the calls recorded by `install_fake`.
+    fn calls_of(target: &Object) -> Vec<String> {
+        let log = Reflect::get(target, &"calls".into()).expect("call log");
+        let entries = log.dyn_into::<Array>().expect("call log array");
+        (0..entries.length())
+            .map(|index| entries.get(index).as_string().expect("recorded call"))
+            .collect()
+    }
+
+    /// Invokes the callback the fake stored from its `onClick` hook.
+    fn fire_handler(target: &Object) {
+        let handler = Reflect::get(target, &"handler".into()).expect("handler");
+        let function = handler.dyn_ref::<Function>().expect("handler function");
+        function.call0(&JsValue::NULL).expect("invoke handler");
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_setters_reach_the_named_button_object() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        install_fake(&webapp, "SecondaryButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        app.show_bottom_button(BottomButton::Main).expect("show");
+        app.hide_bottom_button(BottomButton::Main).expect("hide");
+        app.set_bottom_button_text(BottomButton::Main, "Send")
+            .expect("setText");
+        app.set_bottom_button_icon_custom_emoji_id(BottomButton::Main, "123456789")
+            .expect("icon");
+        app.enable_bottom_button(BottomButton::Main)
+            .expect("enable");
+        app.disable_bottom_button(BottomButton::Main)
+            .expect("disable");
+        app.show_bottom_button_progress(BottomButton::Main, true)
+            .expect("showProgress");
+        app.hide_bottom_button_progress(BottomButton::Main)
+            .expect("hideProgress");
+
+        assert_eq!(
+            calls_of(&main).as_slice(),
+            [
+                "show",
+                "hide",
+                "setText=\"Send\"",
+                "setIconCustomEmojiId=\"123456789\"",
+                "enable",
+                "disable",
+                "showProgress=true",
+                "hideProgress"
+            ]
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn color_setters_route_through_set_params() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        app.set_bottom_button_color(BottomButton::Main, "#ff0000")
+            .expect("color");
+        app.set_bottom_button_text_color(BottomButton::Main, "#ffffff")
+            .expect("text color");
+
+        assert_eq!(
+            calls_of(&main).as_slice(),
+            [
+                "setParams={\"color\":\"#ff0000\"}",
+                "setParams={\"text_color\":\"#ffffff\"}"
+            ]
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn set_bottom_button_params_serialises_every_field() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+        let params = BottomButtonParams {
+            text:                 Some("Pay"),
+            color:                Some("#112233"),
+            text_color:           Some("#ffffff"),
+            is_active:            Some(true),
+            is_visible:           Some(false),
+            has_shine_effect:     Some(true),
+            icon_custom_emoji_id: Some("42")
+        };
+
+        app.set_bottom_button_params(BottomButton::Main, &params)
+            .expect("params");
+
+        let expected = concat!(
+            "setParams={\"text\":\"Pay\",\"color\":\"#112233\",",
+            "\"text_color\":\"#ffffff\",\"is_active\":true,",
+            "\"is_visible\":false,\"has_shine_effect\":true,",
+            "\"icon_custom_emoji_id\":\"42\"}"
+        );
+        assert_eq!(calls_of(&main).as_slice(), [expected]);
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_getters_read_the_button_state() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_property(&main, "isVisible", &JsValue::from(true));
+        add_property(&main, "isActive", &JsValue::from(false));
+        add_property(&main, "isProgressVisible", &JsValue::from(true));
+        add_property(&main, "hasShineEffect", &JsValue::from(true));
+        add_property(&main, "text", &JsValue::from("Send"));
+        add_property(&main, "textColor", &JsValue::from("#ffffff"));
+        add_property(&main, "color", &JsValue::from("#ff0000"));
+        add_property(&main, "iconCustomEmojiId", &JsValue::from("123456789"));
+        add_property(&main, "type", &JsValue::from("main"));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert!(app.is_bottom_button_visible(BottomButton::Main));
+        assert!(!app.is_bottom_button_active(BottomButton::Main));
+        assert!(app.is_bottom_button_progress_visible(BottomButton::Main));
+        assert!(app.bottom_button_has_shine_effect(BottomButton::Main));
+        assert_eq!(
+            app.bottom_button_text(BottomButton::Main).as_deref(),
+            Some("Send")
+        );
+        assert_eq!(
+            app.bottom_button_text_color(BottomButton::Main).as_deref(),
+            Some("#ffffff")
+        );
+        assert_eq!(
+            app.bottom_button_color(BottomButton::Main).as_deref(),
+            Some("#ff0000")
+        );
+        assert_eq!(
+            app.bottom_button_icon_custom_emoji_id(BottomButton::Main)
+                .as_deref(),
+            Some("123456789")
+        );
+        assert_eq!(
+            app.bottom_button_type(BottomButton::Main).as_deref(),
+            Some("main")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_getters_default_when_state_is_missing() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert!(!app.is_bottom_button_visible(BottomButton::Main));
+        assert!(!app.is_bottom_button_active(BottomButton::Secondary));
+        assert!(!app.is_bottom_button_progress_visible(BottomButton::Main));
+        assert!(!app.bottom_button_has_shine_effect(BottomButton::Secondary));
+        assert!(app.bottom_button_text(BottomButton::Main).is_none());
+        assert!(app.bottom_button_color(BottomButton::Main).is_none());
+        assert!(
+            app.bottom_button_text_color(BottomButton::Secondary)
+                .is_none()
+        );
+        assert!(
+            app.bottom_button_icon_custom_emoji_id(BottomButton::Main)
+                .is_none()
+        );
+        assert!(app.bottom_button_type(BottomButton::Main).is_none());
+        assert!(app.secondary_button_position().is_none());
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_getters_default_on_a_wrong_typed_value() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_property(&main, "isVisible", &JsValue::from(1));
+        add_property(&main, "isActive", &JsValue::from("yes"));
+        add_property(&main, "isProgressVisible", &JsValue::NULL);
+        add_property(&main, "hasShineEffect", &JsValue::from(0));
+        add_property(&main, "text", &JsValue::from(7));
+        add_property(&main, "color", &JsValue::from(true));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert!(!app.is_bottom_button_visible(BottomButton::Main));
+        assert!(!app.is_bottom_button_active(BottomButton::Main));
+        assert!(!app.is_bottom_button_progress_visible(BottomButton::Main));
+        assert!(!app.bottom_button_has_shine_effect(BottomButton::Main));
+        assert!(app.bottom_button_text(BottomButton::Main).is_none());
+        assert!(app.bottom_button_color(BottomButton::Main).is_none());
+    }
+
+    #[wasm_bindgen_test]
+    fn secondary_button_convenience_methods_reach_secondary_button() {
+        let webapp = install_webapp();
+        let secondary = install_fake(&webapp, "SecondaryButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        app.show_secondary_button().expect("show");
+        app.hide_secondary_button().expect("hide");
+        app.set_secondary_button_text("Cancel").expect("text");
+        app.set_secondary_button_color("#eeeeee").expect("color");
+        app.set_secondary_button_text_color("#111111")
+            .expect("text color");
+        app.set_secondary_button_icon_custom_emoji_id("555")
+            .expect("icon");
+        app.enable_secondary_button().expect("enable");
+        app.disable_secondary_button().expect("disable");
+        app.show_secondary_button_progress(true).expect("progress");
+        app.hide_secondary_button_progress().expect("hide progress");
+
+        assert_eq!(
+            calls_of(&secondary).as_slice(),
+            [
+                "show",
+                "hide",
+                "setText=\"Cancel\"",
+                "setParams={\"color\":\"#eeeeee\"}",
+                "setParams={\"text_color\":\"#111111\"}",
+                "setIconCustomEmojiId=\"555\"",
+                "enable",
+                "disable",
+                "showProgress=true",
+                "hideProgress"
+            ]
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn main_button_aliases_reach_main_button() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+        let params = BottomButtonParams {
+            text: Some("OK"),
+            is_active: Some(false),
+            ..Default::default()
+        };
+
+        app.show_main_button().expect("show");
+        app.hide_main_button().expect("hide");
+        app.set_main_button_text("OK").expect("text");
+        app.set_main_button_color("#00ff00").expect("color");
+        app.set_main_button_text_color("#000000")
+            .expect("text color");
+        app.set_main_button_icon_custom_emoji_id("999")
+            .expect("icon");
+        app.enable_main_button().expect("enable");
+        app.disable_main_button().expect("disable");
+        app.show_main_button_progress(false).expect("progress");
+        app.hide_main_button_progress().expect("hide progress");
+        app.set_main_button_params(&params).expect("params");
+
+        assert_eq!(
+            calls_of(&main).as_slice(),
+            [
+                "show",
+                "hide",
+                "setText=\"OK\"",
+                "setParams={\"color\":\"#00ff00\"}",
+                "setParams={\"text_color\":\"#000000\"}",
+                "setIconCustomEmojiId=\"999\"",
+                "enable",
+                "disable",
+                "showProgress=false",
+                "hideProgress",
+                "setParams={\"text\":\"OK\",\"is_active\":false}"
+            ]
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn set_secondary_button_params_serialises_common_and_position() {
+        let webapp = install_webapp();
+        let secondary = install_fake(&webapp, "SecondaryButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+        let params = SecondaryButtonParams {
+            common:   BottomButtonParams {
+                text: Some("Cancel"),
+                ..Default::default()
+            },
+            position: Some(SecondaryButtonPosition::Left)
+        };
+
+        app.set_secondary_button_params(&params).expect("params");
+
+        assert_eq!(
+            calls_of(&secondary).as_slice(),
+            ["setParams={\"text\":\"Cancel\",\"position\":\"left\"}"]
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn set_secondary_button_params_omits_a_missing_position() {
+        let webapp = install_webapp();
+        let secondary = install_fake(&webapp, "SecondaryButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+        let params = SecondaryButtonParams {
+            common:   BottomButtonParams {
+                is_visible: Some(true),
+                ..Default::default()
+            },
+            position: None
+        };
+
+        app.set_secondary_button_params(&params).expect("params");
+
+        assert_eq!(
+            calls_of(&secondary).as_slice(),
+            ["setParams={\"is_visible\":true}"]
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn secondary_button_position_maps_known_and_unknown_values() {
+        let webapp = install_webapp();
+        let secondary = install_fake(&webapp, "SecondaryButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        add_property(&secondary, "position", &JsValue::from("right"));
+        assert_eq!(
+            app.secondary_button_position(),
+            Some(SecondaryButtonPosition::Right)
+        );
+        add_property(&secondary, "position", &JsValue::from("top"));
+        assert_eq!(
+            app.secondary_button_position(),
+            Some(SecondaryButtonPosition::Top)
+        );
+        add_property(&secondary, "position", &JsValue::from("bottom"));
+        assert_eq!(
+            app.secondary_button_position(),
+            Some(SecondaryButtonPosition::Bottom)
+        );
+        add_property(&secondary, "position", &JsValue::from("diagonal"));
+        assert!(app.secondary_button_position().is_none());
+        add_property(&secondary, "position", &JsValue::from(3));
+        assert!(app.secondary_button_position().is_none());
+    }
+
+    #[wasm_bindgen_test]
+    fn hide_keyboard_calls_the_webapp_method() {
+        let webapp = install_webapp();
+        let hide = Function::new_with_args("", "this.keyboardHidden = true;");
+        Reflect::set(&webapp, &"hideKeyboard".into(), &hide.into()).expect("install method");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        app.hide_keyboard().expect("hideKeyboard");
+
+        let flag = Reflect::get(&webapp, &"keyboardHidden".into()).expect("flag");
+        assert_eq!(flag.as_bool(), Some(true));
+    }
+
+    #[wasm_bindgen_test]
+    fn hide_keyboard_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app.hide_keyboard().expect_err("no hideKeyboard");
+        assert_eq!(err.as_string().as_deref(), Some("not a function"));
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_call_reports_a_failed_object_lookup() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_throwing_getter(&webapp, "SecondaryButton");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .show_bottom_button(BottomButton::Secondary)
+            .expect_err("getter throws");
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("bridge refused the lookup")
+        );
+
+        app.show_bottom_button(BottomButton::Main)
+            .expect("main untouched");
+        assert_eq!(calls_of(&main).as_slice(), ["show"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_call_reports_a_button_that_is_not_an_object() {
+        let webapp = install_webapp();
+        add_property(&webapp, "MainButton", &JsValue::from("unavailable"));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .show_bottom_button(BottomButton::Main)
+            .expect_err("not an object");
+        assert_eq!(err.as_string().as_deref(), Some("unavailable"));
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_call_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &[]);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .show_bottom_button(BottomButton::Main)
+            .expect_err("no show method");
+        assert_eq!(err.as_string().as_deref(), Some("not a function"));
+
+        add_property(&main, "show", &JsValue::from(42));
+        let err = app
+            .show_bottom_button(BottomButton::Main)
+            .expect_err("not a function");
+        assert_eq!(err.as_string().as_deref(), Some("not a function"));
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_call_reports_a_method_that_throws() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_throwing_method(&main, "hide", "hide exploded");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .hide_bottom_button(BottomButton::Main)
+            .expect_err("throws");
+        assert_eq!(err.as_string().as_deref(), Some("hide exploded"));
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_call_reports_a_failing_method_lookup() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_throwing_getter(&main, "setText");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .set_bottom_button_text(BottomButton::Main, "Send")
+            .expect_err("getter throws");
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("bridge refused the lookup")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_callback_is_registered_fired_and_removed() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let handle = app
+            .set_bottom_button_callback(BottomButton::Main, move || {
+                tracker.set(tracker.get() + 1);
+            })
+            .expect("register");
+        assert_eq!(calls_of(&main).as_slice(), ["onClick"]);
+
+        fire_handler(&main);
+        fire_handler(&main);
+        assert_eq!(hits.get(), 2);
+
+        app.remove_bottom_button_callback(handle).expect("remove");
+        assert_eq!(calls_of(&main).as_slice(), ["onClick", "offClick"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn main_button_callback_alias_registers_and_removes() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let handle = app
+            .set_main_button_callback(move || tracker.set(tracker.get() + 1))
+            .expect("register");
+        fire_handler(&main);
+        assert_eq!(hits.get(), 1);
+
+        app.remove_main_button_callback(handle).expect("remove");
+        assert_eq!(calls_of(&main).as_slice(), ["onClick", "offClick"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn secondary_button_callback_alias_registers_and_removes() {
+        let webapp = install_webapp();
+        let secondary = install_fake(&webapp, "SecondaryButton", &BUTTON_METHODS);
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let handle = app
+            .set_secondary_button_callback(move || tracker.set(tracker.get() + 1))
+            .expect("register");
+        fire_handler(&secondary);
+        assert_eq!(hits.get(), 1);
+
+        app.remove_secondary_button_callback(handle)
+            .expect("remove");
+        assert_eq!(calls_of(&secondary).as_slice(), ["onClick", "offClick"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_callback_reports_a_handler_that_is_not_a_function() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_property(&main, "onClick", &JsValue::from(7));
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let Err(err) = app.set_bottom_button_callback(BottomButton::Main, move || {
+            tracker.set(tracker.get() + 1);
+        }) else {
+            panic!("registration must fail");
+        };
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("onClick is not a function")
+        );
+        assert_eq!(hits.get(), 0);
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_callback_reports_a_throwing_registration() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_throwing_method(&main, "onClick", "click exploded");
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let Err(err) = app.set_bottom_button_callback(BottomButton::Main, move || {
+            tracker.set(tracker.get() + 1);
+        }) else {
+            panic!("registration must fail");
+        };
+
+        assert_eq!(err.as_string().as_deref(), Some("click exploded"));
+        assert_eq!(hits.get(), 0);
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_callback_reports_a_button_that_is_not_an_object() {
+        let webapp = install_webapp();
+        add_property(&webapp, "SecondaryButton", &JsValue::from("unavailable"));
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let Err(err) = app.set_bottom_button_callback(BottomButton::Secondary, move || {
+            tracker.set(tracker.get() + 1);
+        }) else {
+            panic!("registration must fail");
+        };
+
+        assert_eq!(err.as_string().as_deref(), Some("unavailable"));
+        assert_eq!(hits.get(), 0);
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_callback_reports_a_missing_button_object() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let Err(err) = app.set_bottom_button_callback(BottomButton::Secondary, move || {
+            tracker.set(tracker.get() + 1);
+        }) else {
+            panic!("registration must fail");
+        };
+
+        assert!(err.is_undefined());
+        assert_eq!(hits.get(), 0);
+    }
+
+    #[wasm_bindgen_test]
+    fn bottom_button_callback_removal_reports_a_missing_off_click_hook() {
+        let webapp = install_webapp();
+        let main = install_fake(&webapp, "MainButton", &BUTTON_METHODS);
+        add_property(&main, "offClick", &JsValue::from(0));
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let handle = app
+            .set_bottom_button_callback(BottomButton::Main, move || {
+                tracker.set(tracker.get() + 1);
+            })
+            .expect("register");
+
+        let err = app
+            .remove_bottom_button_callback(handle)
+            .expect_err("offClick broken");
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("offClick is not a function")
+        );
+        assert_eq!(hits.get(), 0);
+    }
+
+    #[wasm_bindgen_test]
+    fn back_button_show_and_hide_reach_the_back_button_object() {
+        let webapp = install_webapp();
+        let back = install_fake(&webapp, "BackButton", &["show", "hide"]);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        app.show_back_button().expect("show");
+        app.hide_back_button().expect("hide");
+
+        assert_eq!(calls_of(&back).as_slice(), ["show", "hide"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn back_button_call_reports_a_button_without_the_method() {
+        let webapp = install_webapp();
+        let bare = Object::new();
+        add_property(&webapp, "BackButton", &bare.into());
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app.show_back_button().expect_err("no show method");
+        assert_eq!(err.as_string().as_deref(), Some("not a function"));
+    }
+
+    #[wasm_bindgen_test]
+    fn back_button_callback_is_registered_fired_and_removed() {
+        let webapp = install_webapp();
+        let back = install_fake(&webapp, "BackButton", &["show", "hide"]);
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let handle = app
+            .set_back_button_callback(move || tracker.set(tracker.get() + 1))
+            .expect("register");
+        fire_handler(&back);
+        assert_eq!(hits.get(), 1);
+
+        app.remove_back_button_callback(handle).expect("remove");
+        assert_eq!(calls_of(&back).as_slice(), ["onClick", "offClick"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn back_button_callback_reports_a_handler_that_is_not_a_function() {
+        let webapp = install_webapp();
+        let back = install_fake(&webapp, "BackButton", &["show", "hide"]);
+        add_property(&back, "onClick", &JsValue::from(7));
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let Err(err) = app.set_back_button_callback(move || tracker.set(tracker.get() + 1)) else {
+            panic!("registration must fail");
+        };
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("onClick is not a function")
+        );
+        assert_eq!(hits.get(), 0);
+    }
+
+    #[wasm_bindgen_test]
+    fn back_button_visibility_reads_the_nested_flag() {
+        let webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+        assert!(!app.is_back_button_visible());
+
+        let back = install_fake(&webapp, "BackButton", &["show", "hide"]);
+        assert!(!app.is_back_button_visible());
+        add_property(&back, "isVisible", &JsValue::from(true));
+        assert!(app.is_back_button_visible());
+        add_property(&back, "isVisible", &JsValue::from("yes"));
+        assert!(!app.is_back_button_visible());
+    }
+
+    #[wasm_bindgen_test]
+    fn settings_button_show_and_hide_reach_the_settings_button_object() {
+        let webapp = install_webapp();
+        let settings = install_fake(&webapp, "SettingsButton", &["show", "hide"]);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        app.show_settings_button().expect("show");
+        app.hide_settings_button().expect("hide");
+
+        assert_eq!(calls_of(&settings).as_slice(), ["show", "hide"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn settings_button_call_reports_a_button_without_the_method() {
+        let webapp = install_webapp();
+        let bare = Object::new();
+        add_property(&webapp, "SettingsButton", &bare.into());
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app.show_settings_button().expect_err("no show method");
+        assert_eq!(err.as_string().as_deref(), Some("not a function"));
+    }
+
+    #[wasm_bindgen_test]
+    fn settings_button_callback_is_registered_fired_and_removed() {
+        let webapp = install_webapp();
+        let settings = install_fake(&webapp, "SettingsButton", &["show", "hide"]);
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let handle = app
+            .set_settings_button_callback(move || tracker.set(tracker.get() + 1))
+            .expect("register");
+        fire_handler(&settings);
+        assert_eq!(hits.get(), 1);
+
+        app.remove_settings_button_callback(handle).expect("remove");
+        assert_eq!(calls_of(&settings).as_slice(), ["onClick", "offClick"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn settings_button_callback_reports_a_handler_that_is_not_a_function() {
+        let webapp = install_webapp();
+        let settings = install_fake(&webapp, "SettingsButton", &["show", "hide"]);
+        add_property(&settings, "onClick", &JsValue::from(7));
+        let app = TelegramWebApp::instance().expect("instance");
+        let hits = Rc::new(Cell::new(0usize));
+        let tracker = Rc::clone(&hits);
+
+        let Err(err) = app.set_settings_button_callback(move || tracker.set(tracker.get() + 1))
+        else {
+            panic!("registration must fail");
+        };
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("onClick is not a function")
+        );
+        assert_eq!(hits.get(), 0);
+    }
+
+    #[wasm_bindgen_test]
+    fn settings_button_visibility_reads_the_nested_flag() {
+        let webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+        assert!(!app.is_settings_button_visible());
+
+        let settings = install_fake(&webapp, "SettingsButton", &["show", "hide"]);
+        assert!(!app.is_settings_button_visible());
+        add_property(&settings, "isVisible", &JsValue::from(true));
+        assert!(app.is_settings_button_visible());
+        add_property(&settings, "isVisible", &JsValue::from(0));
+        assert!(!app.is_settings_button_visible());
+    }
+}
