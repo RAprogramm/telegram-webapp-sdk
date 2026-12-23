@@ -222,7 +222,16 @@ fn read_to_string(path: &Path) -> Result<String, TaskError> {
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::PathBuf};
+
     use super::*;
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("xtask-coverage-{tag}-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("scratch directory");
+        dir
+    }
 
     /// Mirrors the shape Telegram publishes: a member table whose rows are
     /// split across physical lines by trailing backslashes, a second table in
@@ -348,5 +357,53 @@ The error passed to the callback carries the following fields.
         let tracked: Vec<String> = documented.iter().cloned().collect();
         let missing = untracked_members(&documented, &tracked);
         assert!(missing.is_empty(), "unexpected coverage gap: {missing:?}");
+    }
+
+    #[test]
+    fn run_reports_documented_members_the_checklist_does_not_track() {
+        let dir = scratch_dir("run");
+        let docs = dir.join("webapps.md");
+        fs::write(
+            &docs,
+            "### Initializing Mini Apps\n\n\
+             | Field | Type | Description |\n\
+             |-----------|\n\
+             | zzzUntracked() |Function|Documented but never listed. |\n"
+        )
+        .expect("seed docs");
+
+        let error = run(Some(&docs)).expect_err("an untracked member is a gap");
+        match error {
+            TaskError::CoverageGap {
+                missing
+            } => assert_eq!(missing, "zzzUntracked"),
+            other => panic!("unexpected error: {other:?}")
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn is_identifier_rejects_everything_but_a_rust_name() {
+        assert!(!is_identifier(""));
+        assert!(!is_identifier("9lives"));
+        assert!(!is_identifier("has space"));
+        assert!(is_identifier("_ok9"));
+    }
+
+    #[test]
+    fn read_file_returns_the_contents() {
+        let dir = scratch_dir("read");
+        let path = dir.join("webapps.md");
+        fs::write(&path, "# docs").expect("seed");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "# docs");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_reports_a_missing_file() {
+        let dir = scratch_dir("read-missing");
+        let error = read_to_string(&dir.join("absent.md")).expect_err("missing");
+        assert!(matches!(error, TaskError::Io { action, .. } if action == "read"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

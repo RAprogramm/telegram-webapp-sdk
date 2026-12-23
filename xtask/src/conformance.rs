@@ -128,7 +128,16 @@ fn build_regex(pattern: &str) -> Result<Regex, TaskError> {
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::BTreeSet, path::PathBuf};
+
     use super::*;
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("xtask-conformance-{tag}-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("scratch directory");
+        dir
+    }
 
     const MARKDOWN: &str = "## Methods\n\n\
         - [x] ready ([abc](https://example.com))\n\
@@ -190,5 +199,55 @@ mod tests {
             .filter(|name| !names.contains(*name))
             .collect();
         assert_eq!(missing, ["brandNewMethod"]);
+    }
+
+    #[test]
+    fn run_reports_every_checklist_entry_missing_from_the_bridge() {
+        let dir = scratch_dir("run");
+        let bridge = dir.join("bridge.js");
+        fs::write(&bridge, "").expect("seed bridge");
+
+        let root = repo_root().expect("repo root");
+        let checklist = fs::read_to_string(root.join("WEBAPP_API.md")).expect("checklist");
+        let items = checklist_items(&checklist).expect("checklist items");
+        let expected: BTreeSet<&str> = items.iter().map(String::as_str).collect();
+        assert!(!expected.is_empty());
+
+        let error = run(Some(&bridge)).expect_err("an empty bridge drifts");
+        match error {
+            TaskError::ConformanceDrift {
+                missing
+            } => {
+                let reported: BTreeSet<&str> = missing.split(',').map(str::trim).collect();
+                assert_eq!(reported, expected);
+            }
+            other => panic!("unexpected error: {other:?}")
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_returns_the_contents() {
+        let dir = scratch_dir("read");
+        let path = dir.join("checklist.md");
+        fs::write(&path, "# checklist").expect("seed");
+        assert_eq!(read_to_string(&path).expect("read"), "# checklist");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_reports_a_missing_file() {
+        let dir = scratch_dir("read-missing");
+        let error = read_to_string(&dir.join("absent.md")).expect_err("missing");
+        assert!(matches!(error, TaskError::Io { action, .. } if action == "read"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_regex_reports_an_invalid_pattern() {
+        assert!(matches!(
+            build_regex("*invalid("),
+            Err(TaskError::RegexBuild { pattern, .. }) if pattern == "*invalid("
+        ));
     }
 }

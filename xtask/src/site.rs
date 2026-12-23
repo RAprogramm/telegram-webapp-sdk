@@ -583,4 +583,46 @@ mod tests {
         assert!(matches!(error, TaskError::Io { action, .. } if action.starts_with("copy `")));
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn llms_txt_lists_only_the_entries_carrying_a_slug() {
+        let mut books: HashMap<String, Vec<SidebarItem>> = HashMap::new();
+        push_item(&mut books, "en", ItemKind::Home, "Home", None);
+        push_item(&mut books, "en", ItemKind::Part, "Guide", None);
+        push_item(
+            &mut books,
+            "en",
+            ItemKind::Page,
+            "Intro",
+            Some("intro".to_string())
+        );
+
+        let text = llms_txt(&books);
+        assert!(
+            text.contains(
+                "- [Intro](https://raprogramm.github.io/telegram-webapp-sdk/en/intro.html)"
+            ),
+            "missing page link: {text}"
+        );
+        assert!(!text.contains("[Home]"), "slugless entry leaked: {text}");
+    }
+
+    #[test]
+    fn rewrite_links_keeps_a_link_whose_slug_cannot_be_decoded() {
+        let mut slug_lang: HashMap<String, String> = HashMap::new();
+        slug_lang.insert("Home-en".to_string(), "en".to_string());
+        let text = "[broken](https://github.com/RAprogramm/telegram-webapp-sdk/wiki/%E0%A4%A) \
+                    [ok](https://github.com/RAprogramm/telegram-webapp-sdk/wiki/Home-en)";
+
+        let rewritten = rewrite_links(text, "en", &slug_lang).expect("rewrite");
+
+        assert!(
+            rewritten.contains("https://github.com/RAprogramm/telegram-webapp-sdk/wiki/%E0%A4%A"),
+            "undecodable link was rewritten: {rewritten}"
+        );
+        assert!(
+            rewritten.contains("](Home-en.md)"),
+            "known link missed: {rewritten}"
+        );
+    }
 }
