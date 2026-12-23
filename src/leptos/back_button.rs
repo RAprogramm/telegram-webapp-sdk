@@ -95,3 +95,144 @@ where
 
     View::new(())
 }
+
+#[cfg(all(test, feature = "leptos"))]
+mod tests {
+    use js_sys::{Function, Object, Reflect};
+    use leptos::prelude::*;
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+    use web_sys::window;
+
+    use super::BackButton;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    fn install_webapp() -> Object {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let button = Object::new();
+        let show = Function::new_with_args("", "this.calls.push('show');");
+        let hide = Function::new_with_args("", "this.calls.push('hide');");
+        let on_click = Function::new_with_args("cb", "this.cb = cb;");
+        let off_click = Function::new_with_args("", "this.cb = undefined;");
+        let _ = Reflect::set(&button, &"show".into(), &show);
+        let _ = Reflect::set(&button, &"hide".into(), &hide);
+        let _ = Reflect::set(&button, &"onClick".into(), &on_click);
+        let _ = Reflect::set(&button, &"offClick".into(), &off_click);
+        let _ = Reflect::set(&button, &"calls".into(), &js_sys::Array::new());
+        let _ = Reflect::set(&webapp, &"BackButton".into(), &button);
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+        button
+    }
+
+    fn calls(button: &Object) -> Vec<String> {
+        Reflect::get(button, &"calls".into())
+            .ok()
+            .and_then(|value| value.dyn_into::<js_sys::Array>().ok())
+            .map_or_else(Vec::new, |array| {
+                array.iter().filter_map(|value| value.as_string()).collect()
+            })
+    }
+
+    fn callback_installed(button: &Object) -> bool {
+        Reflect::get(button, &"cb".into()).is_ok_and(|value| !value.is_undefined())
+    }
+
+    fn click(button: &Object) {
+        let callback = Reflect::get(button, &"cb".into())
+            .expect("callback installed")
+            .dyn_into::<Function>()
+            .expect("callback is callable");
+        callback.call0(&JsValue::NULL).expect("callback runs");
+    }
+
+    async fn settle() {
+        for _ in 0..64 {
+            let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&JsValue::NULL))
+                .await;
+        }
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_visible_component_shows_the_native_button() {
+        let _ = any_spawner::Executor::init_wasm_bindgen();
+        let button = install_webapp();
+        let owner = Owner::new();
+        owner.set();
+        let visible = RwSignal::new(true);
+        let _view = view! {
+            <BackButton
+                visible=visible
+                on_click=move || ()
+            />
+        };
+        settle().await;
+        assert_eq!(calls(&button), vec!["show".to_string()]);
+        drop(owner);
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_hidden_component_hides_the_native_button() {
+        let _ = any_spawner::Executor::init_wasm_bindgen();
+        let button = install_webapp();
+        let owner = Owner::new();
+        owner.set();
+        let visible = RwSignal::new(false);
+        let _view = view! {
+            <BackButton
+                visible=visible
+                on_click=move || ()
+            />
+        };
+        settle().await;
+        assert_eq!(calls(&button), vec!["hide".to_string()]);
+        drop(owner);
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_click_on_the_native_button_emits_the_callback() {
+        let _ = any_spawner::Executor::init_wasm_bindgen();
+        let button = install_webapp();
+        let owner = Owner::new();
+        owner.set();
+        let visible = RwSignal::new(true);
+        let clicked = std::rc::Rc::new(std::cell::Cell::new(false));
+        let sink = std::rc::Rc::clone(&clicked);
+        let _view = view! {
+            <BackButton
+                visible=visible
+                on_click=move || sink.set(true)
+            />
+        };
+        settle().await;
+        click(&button);
+        assert!(clicked.get());
+        drop(owner);
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn unmounting_removes_the_callback_and_hides_the_button() {
+        let _ = any_spawner::Executor::init_wasm_bindgen();
+        let button = install_webapp();
+        let owner = Owner::new();
+        owner.set();
+        let visible = RwSignal::new(true);
+        let _view = view! {
+            <BackButton
+                visible=visible
+                on_click=move || ()
+            />
+        };
+        settle().await;
+        assert_eq!(calls(&button), vec!["show".to_string()]);
+        assert!(callback_installed(&button));
+
+        drop(owner);
+
+        assert_eq!(calls(&button), vec!["show".to_string(), "hide".to_string()]);
+        assert!(!callback_installed(&button));
+    }
+}

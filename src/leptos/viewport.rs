@@ -65,3 +65,109 @@ pub fn use_viewport() -> ReadSignal<ViewportState> {
 
     signal.read_only()
 }
+
+#[cfg(all(test, feature = "leptos"))]
+mod tests {
+    use js_sys::{Function, Object, Reflect};
+    use leptos::prelude::*;
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+    use web_sys::window;
+
+    use super::{ViewportState, use_viewport};
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    fn install_webapp() -> Object {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let handlers = Object::new();
+        let on_event = Function::new_with_args("name", "this.handlers[name] = arguments[1];");
+        let off_event = Function::new_with_args("name", "this.handlers[name] = undefined;");
+        let _ = Reflect::set(&webapp, &"handlers".into(), &handlers);
+        let _ = Reflect::set(&webapp, &"onEvent".into(), &on_event);
+        let _ = Reflect::set(&webapp, &"offEvent".into(), &off_event);
+        let _ = Reflect::set(&webapp, &"viewportHeight".into(), &JsValue::from_f64(600.0));
+        let _ = Reflect::set(
+            &webapp,
+            &"viewportStableHeight".into(),
+            &JsValue::from_f64(640.0)
+        );
+        let _ = Reflect::set(&webapp, &"isExpanded".into(), &JsValue::from(true));
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+        webapp
+    }
+
+    fn fire(webapp: &Object, name: &str) {
+        let handlers = Reflect::get(webapp, &"handlers".into()).expect("handlers");
+        let handlers: Object = handlers.dyn_into().expect("handlers object");
+        let handler = Reflect::get(&handlers, &name.into()).expect("handler slot");
+        let handler = handler.dyn_ref::<Function>().expect("handler is callable");
+        handler.call0(&JsValue::NULL).expect("handler runs");
+    }
+
+    fn handler_removed(webapp: &Object, name: &str) -> bool {
+        let handlers = Reflect::get(webapp, &"handlers".into()).expect("handlers");
+        let handlers: Object = handlers.dyn_into().expect("handlers object");
+        Reflect::get(&handlers, &name.into()).is_ok_and(|value| value.is_undefined())
+    }
+
+    fn mounted() -> Owner {
+        let _ = any_spawner::Executor::init_wasm_bindgen();
+        let owner = Owner::new();
+        owner.set();
+        owner
+    }
+
+    fn close_to(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() < f64::EPSILON
+    }
+
+    #[wasm_bindgen_test]
+    fn the_hook_reads_the_viewport_on_mount() {
+        let _webapp = install_webapp();
+        let owner = mounted();
+        let snapshot: ViewportState = use_viewport().get();
+        assert!(close_to(snapshot.height, 600.0));
+        assert!(close_to(snapshot.stable_height, 640.0));
+        assert!(snapshot.is_expanded);
+        drop(owner);
+    }
+
+    #[wasm_bindgen_test]
+    fn the_hook_defaults_when_no_webapp_is_installed() {
+        let win = window().expect("window");
+        let _ = Reflect::set(&win, &"Telegram".into(), &JsValue::UNDEFINED);
+        let owner = mounted();
+        let snapshot: ViewportState = use_viewport().get();
+        assert_eq!(snapshot, ViewportState::default());
+        drop(owner);
+    }
+
+    #[wasm_bindgen_test]
+    fn the_hook_refreshes_when_the_viewport_changes() {
+        let webapp = install_webapp();
+        let owner = mounted();
+        let state = use_viewport();
+
+        let _ = Reflect::set(&webapp, &"viewportHeight".into(), &JsValue::from_f64(321.0));
+        fire(&webapp, "viewportChanged");
+
+        assert!(close_to(state.get().height, 321.0));
+        drop(owner);
+    }
+
+    #[wasm_bindgen_test]
+    fn dropping_the_scope_removes_the_subscription() {
+        let webapp = install_webapp();
+        let owner = mounted();
+        let state = use_viewport();
+        assert!(close_to(state.get().height, 600.0));
+
+        drop(owner);
+
+        assert!(handler_removed(&webapp, "viewportChanged"));
+    }
+}
