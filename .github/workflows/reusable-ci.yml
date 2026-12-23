@@ -317,9 +317,11 @@ jobs:
   # above never executes a line of `src/`. This job runs them under coverage
   # instrumentation on wasm32 and uploads the result as the `wasm` flag.
   #
-  # `leptos` is left out on purpose: it reaches `wasm-streams`, which ships a
-  # cdylib, and dev-dependencies are not linked into a cdylib, so an
-  # instrumented build of that target cannot resolve `__llvm_profile_runtime`.
+  # `leptos` reaches `wasm-streams`, which ships a cdylib, and dev-dependencies
+  # are not linked into a cdylib, so an instrumented build of that target
+  # cannot resolve `__llvm_profile_runtime`. The allowlist under
+  # `vendor/minicov` lets that one symbol stay undefined in dependency cdylibs
+  # while every other unresolved symbol still fails the link.
   #
   # The nightly is pinned because the instrumented build depends on the LLVM
   # release the profiling runtime vendored under `vendor/minicov` was synced
@@ -333,6 +335,7 @@ jobs:
       CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: >-
         -Cinstrument-coverage -Zno-profiler-runtime
         -Clink-args=--no-gc-sections
+        -Clink-args=--allow-undefined-file=${{ github.workspace }}/vendor/minicov/allow-undefined.txt
         --cfg=wasm_bindgen_unstable_test_coverage
       CFLAGS_wasm32_unknown_unknown: "-matomics -mbulk-memory"
     steps:
@@ -388,10 +391,11 @@ jobs:
           set -euo pipefail
           cargo +nightly-2026-12-20 llvm-cov test \
             --target wasm32-unknown-unknown \
-            --features macros,yew,mock \
+            --features macros,yew,mock,leptos \
             --lib \
             --test closing_confirmation \
             --test init_sdk \
+            --test leptos \
             --test macros \
             --test try_init_sdk \
             --lcov --output-path lcov-wasm.info

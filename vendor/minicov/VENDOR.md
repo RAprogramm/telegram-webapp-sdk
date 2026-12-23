@@ -24,7 +24,19 @@ requirement in the graph. `wasm-bindgen-test` asks for `=0.3.8`, so a patch
 declaring `0.3.9` is dropped with "patch was not used in the crate graph".
 The version field here therefore reads 0.3.8 while the contents are 0.3.9.
 
-Everything else is upstream, unmodified.
+Everything else is upstream, unmodified, with one local addition:
+`allow-undefined.txt`.
+
+## `allow-undefined.txt`
+
+Not upstream. `leptos` reaches `wasm-streams`, which declares
+`crate-type = ["cdylib", "rlib"]`. Under `-Cinstrument-coverage` cargo links
+that cdylib too, and dev-dependencies are not part of a cdylib's link line, so
+the object files it emits reference `__llvm_profile_runtime` with nothing
+defining it. Passing `--allow-undefined-file` with this one symbol keeps the
+dependency cdylib links working while every other unresolved symbol still
+fails the link. The coverage job passes it as
+`-Clink-args=--allow-undefined-file=$GITHUB_WORKSPACE/vendor/minicov/allow-undefined.txt`.
 
 ## When to delete it
 
