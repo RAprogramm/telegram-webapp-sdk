@@ -275,3 +275,674 @@ impl TelegramWebApp {
         Ok(value.as_string().unwrap_or_default())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use js_sys::{Array, Function, Object, Reflect};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+    use web_sys::window;
+
+    use crate::{core::types::download_file_params::DownloadFileParams, webapp::TelegramWebApp};
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    /// Builds a fresh `window.Telegram.WebApp` carrying an empty call log.
+    fn install_webapp() -> Object {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        Reflect::set(&win, &"Telegram".into(), &telegram).expect("set Telegram");
+        Reflect::set(&telegram, &"WebApp".into(), &webapp).expect("set WebApp");
+        Reflect::set(&webapp, &"calls".into(), &Array::new().into()).expect("create call log");
+        webapp
+    }
+
+    /// Installs `method` on `webapp`. Every call is appended to the call log as
+    /// `method=[arguments]` and the first argument is stashed on `first`. A
+    /// trailing function argument is invoked with `payload`; pass `"null"` when
+    /// the method takes no callback.
+    fn install_recorder(webapp: &Object, method: &str, payload: &str) {
+        let body = format!(
+            "this.calls.push('{method}=' + JSON.stringify(Array.from(args)));
+             this.first = args[0];
+             var last = args[args.length - 1];
+             if (typeof last === 'function') last({payload});"
+        );
+        let function = Function::new_with_args("...args", &body);
+        Reflect::set(webapp, &method.into(), &function.into()).expect("install method");
+    }
+
+    /// Reads back the calls recorded by [`install_recorder`].
+    fn calls_of(webapp: &Object) -> Vec<String> {
+        let log = Reflect::get(webapp, &"calls".into()).expect("call log");
+        let entries = log.dyn_into::<Array>().expect("call log array");
+        (0..entries.length())
+            .map(|index| entries.get(index).as_string().expect("recorded call"))
+            .collect()
+    }
+
+    /// Assigns `value` to `property` on `target`.
+    fn add_property(target: &Object, property: &str, value: &JsValue) {
+        Reflect::set(target, &property.into(), value).expect("set property");
+    }
+
+    /// Reads the string stored under `property` on `target`.
+    fn string_of(target: &Object, property: &str) -> Option<String> {
+        Reflect::get(target, &property.into())
+            .expect("property lookup")
+            .as_string()
+    }
+
+    /// Reads back the first argument the installed method received.
+    fn first_argument(webapp: &Object) -> Object {
+        Reflect::get(webapp, &"first".into())
+            .expect("first argument")
+            .dyn_into::<Object>()
+            .expect("first argument object")
+    }
+
+    /// Makes reading `property` on `target` throw instead of returning a value.
+    fn add_throwing_getter(target: &Object, property: &str) {
+        let descriptor = Object::new();
+        let getter = Function::new_with_args("", "throw 'bridge refused the lookup';");
+        Reflect::set(&descriptor, &"get".into(), &getter.into()).expect("set getter");
+        Reflect::set(&descriptor, &"configurable".into(), &true.into()).expect("set flags");
+        Reflect::define_property(target, &property.into(), &descriptor)
+            .expect("define throwing getter");
+    }
+
+    /// Replaces `method` on `target` with a function that throws `message`.
+    fn add_throwing_method(target: &Object, method: &str, message: &str) {
+        let thrower = Function::new_with_args("", &format!("throw '{message}';"));
+        Reflect::set(target, &method.into(), &thrower.into()).expect("install thrower");
+    }
+
+    /// New sink collecting the values a Rust callback received.
+    fn new_sink() -> Rc<RefCell<Vec<String>>> {
+        Rc::new(RefCell::new(Vec::new()))
+    }
+
+    /// Params shared by the `downloadFile` tests.
+    fn download_params() -> DownloadFileParams<'static> {
+        DownloadFileParams {
+            url:       "https://example.com/a.bin",
+            file_name: Some("a.bin"),
+            mime_type: None
+        }
+    }
+
+    #[wasm_bindgen_test]
+    fn request_write_access_with_callback_reports_the_grant() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "requestWriteAccess", "true");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.request_write_access_with_callback(move |granted| {
+            sink.borrow_mut().push(granted.to_string());
+        })
+        .expect("requestWriteAccess");
+
+        assert_eq!(calls_of(&webapp).as_slice(), ["requestWriteAccess=[null]"]);
+        assert_eq!(received.borrow().as_slice(), ["true"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn request_write_access_with_callback_defaults_a_non_boolean_payload() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "requestWriteAccess", "1");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.request_write_access_with_callback(move |granted| {
+            sink.borrow_mut().push(granted.to_string());
+        })
+        .expect("requestWriteAccess");
+
+        assert_eq!(received.borrow().as_slice(), ["false"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn request_write_access_with_callback_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_write_access_with_callback(|_| {})
+            .expect_err("no requestWriteAccess");
+
+        assert_eq!(err.as_string().as_deref(), Some("not a function"));
+    }
+
+    #[wasm_bindgen_test]
+    fn request_write_access_with_callback_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(&webapp, "requestWriteAccess", &JsValue::from(42));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_write_access_with_callback(|_| {})
+            .expect_err("not callable");
+
+        assert_eq!(err.as_string().as_deref(), Some("not a function"));
+    }
+
+    #[wasm_bindgen_test]
+    fn request_write_access_with_callback_reports_a_throwing_call() {
+        let webapp = install_webapp();
+        add_throwing_method(&webapp, "requestWriteAccess", "write access exploded");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_write_access_with_callback(|_| {})
+            .expect_err("throws");
+
+        assert_eq!(err.as_string().as_deref(), Some("write access exploded"));
+    }
+
+    #[wasm_bindgen_test]
+    fn request_write_access_with_callback_reports_a_failed_lookup() {
+        let webapp = install_webapp();
+        add_throwing_getter(&webapp, "requestWriteAccess");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_write_access_with_callback(|_| {})
+            .expect_err("getter throws");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("bridge refused the lookup")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn request_write_access_resolves_with_the_grant() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "requestWriteAccess", "true");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert!(app.request_write_access().await.expect("resolved"));
+        assert_eq!(calls_of(&webapp).as_slice(), ["requestWriteAccess=[null]"]);
+    }
+
+    #[wasm_bindgen_test]
+    async fn request_write_access_defaults_a_non_boolean_payload() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "requestWriteAccess", "0");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert!(!app.request_write_access().await.expect("resolved"));
+        assert_eq!(calls_of(&webapp).as_slice(), ["requestWriteAccess=[null]"]);
+    }
+
+    #[wasm_bindgen_test]
+    async fn request_write_access_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_write_access()
+            .await
+            .expect_err("no requestWriteAccess");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("requestWriteAccess is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn request_write_access_reports_a_throwing_call() {
+        let webapp = install_webapp();
+        add_throwing_method(&webapp, "requestWriteAccess", "write access exploded");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app.request_write_access().await.expect_err("throws");
+
+        assert_eq!(err.as_string().as_deref(), Some("write access exploded"));
+    }
+
+    #[wasm_bindgen_test]
+    fn request_emoji_status_access_with_callback_reports_the_grant() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "requestEmojiStatusAccess", "true");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.request_emoji_status_access_with_callback(move |granted| {
+            sink.borrow_mut().push(granted.to_string());
+        })
+        .expect("requestEmojiStatusAccess");
+
+        assert_eq!(
+            calls_of(&webapp).as_slice(),
+            ["requestEmojiStatusAccess=[null]"]
+        );
+        assert_eq!(received.borrow().as_slice(), ["true"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn request_emoji_status_access_with_callback_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_emoji_status_access_with_callback(|_| {})
+            .expect_err("no requestEmojiStatusAccess");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("requestEmojiStatusAccess is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn request_emoji_status_access_with_callback_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(&webapp, "requestEmojiStatusAccess", &JsValue::from("no"));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_emoji_status_access_with_callback(|_| {})
+            .expect_err("not callable");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("requestEmojiStatusAccess is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn request_emoji_status_access_resolves_with_the_grant() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "requestEmojiStatusAccess", "true");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert!(app.request_emoji_status_access().await.expect("resolved"));
+        assert_eq!(
+            calls_of(&webapp).as_slice(),
+            ["requestEmojiStatusAccess=[null]"]
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn request_emoji_status_access_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_emoji_status_access()
+            .await
+            .expect_err("no requestEmojiStatusAccess");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("requestEmojiStatusAccess is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn request_emoji_status_access_reports_a_failed_lookup() {
+        let webapp = install_webapp();
+        add_throwing_getter(&webapp, "requestEmojiStatusAccess");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .request_emoji_status_access()
+            .await
+            .expect_err("getter throws");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("bridge refused the lookup")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn set_emoji_status_with_callback_passes_the_status_and_reports_the_result() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "setEmojiStatus", "true");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.set_emoji_status_with_callback(&JsValue::from("1f600"), move |ok| {
+            sink.borrow_mut().push(ok.to_string());
+        })
+        .expect("setEmojiStatus");
+
+        assert_eq!(
+            calls_of(&webapp).as_slice(),
+            ["setEmojiStatus=[\"1f600\",null]"]
+        );
+        assert_eq!(string_of(&webapp, "first").as_deref(), Some("1f600"));
+        assert_eq!(received.borrow().as_slice(), ["true"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn set_emoji_status_with_callback_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .set_emoji_status_with_callback(&JsValue::from("1f600"), |_| {})
+            .expect_err("no setEmojiStatus");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("setEmojiStatus is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn set_emoji_status_with_callback_reports_a_throwing_call() {
+        let webapp = install_webapp();
+        add_throwing_method(&webapp, "setEmojiStatus", "status rejected");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .set_emoji_status_with_callback(&JsValue::from("1f600"), |_| {})
+            .expect_err("throws");
+
+        assert_eq!(err.as_string().as_deref(), Some("status rejected"));
+    }
+
+    #[wasm_bindgen_test]
+    async fn set_emoji_status_resolves_with_the_result() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "setEmojiStatus", "true");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        assert!(
+            app.set_emoji_status(&JsValue::from("1f600"))
+                .await
+                .expect("resolved")
+        );
+        assert_eq!(string_of(&webapp, "first").as_deref(), Some("1f600"));
+    }
+
+    #[wasm_bindgen_test]
+    async fn set_emoji_status_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(&webapp, "setEmojiStatus", &JsValue::from(0));
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .set_emoji_status(&JsValue::from("1f600"))
+            .await
+            .expect_err("not callable");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("setEmojiStatus is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn set_emoji_status_reports_a_throwing_call() {
+        let webapp = install_webapp();
+        add_throwing_method(&webapp, "setEmojiStatus", "status rejected");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .set_emoji_status(&JsValue::from("1f600"))
+            .await
+            .expect_err("throws");
+
+        assert_eq!(err.as_string().as_deref(), Some("status rejected"));
+    }
+
+    #[wasm_bindgen_test]
+    fn open_invoice_with_callback_passes_the_url_and_reports_the_status() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "openInvoice", "'paid'");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.open_invoice_with_callback("https://example.com/pay", move |status| {
+            sink.borrow_mut().push(status);
+        })
+        .expect("openInvoice");
+
+        assert_eq!(
+            string_of(&webapp, "first").as_deref(),
+            Some("https://example.com/pay")
+        );
+        assert_eq!(received.borrow().as_slice(), ["paid"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn open_invoice_with_callback_defaults_a_non_string_status() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "openInvoice", "3");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.open_invoice_with_callback("https://example.com/pay", move |status| {
+            sink.borrow_mut().push(status);
+        })
+        .expect("openInvoice");
+
+        assert_eq!(received.borrow().as_slice(), [""]);
+    }
+
+    #[wasm_bindgen_test]
+    fn open_invoice_with_callback_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .open_invoice_with_callback("https://example.com/pay", |_| {})
+            .expect_err("no openInvoice");
+
+        assert!(err.is_undefined());
+    }
+
+    #[wasm_bindgen_test]
+    fn open_invoice_with_callback_reports_a_failed_lookup() {
+        let webapp = install_webapp();
+        add_throwing_getter(&webapp, "openInvoice");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .open_invoice_with_callback("https://example.com/pay", |_| {})
+            .expect_err("getter throws");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("bridge refused the lookup")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn open_invoice_resolves_with_the_status() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "openInvoice", "'cancelled'");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let status = app
+            .open_invoice("https://example.com/pay")
+            .await
+            .expect("resolved");
+
+        assert_eq!(status, "cancelled");
+        assert_eq!(
+            string_of(&webapp, "first").as_deref(),
+            Some("https://example.com/pay")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn open_invoice_reports_a_throwing_call() {
+        let webapp = install_webapp();
+        add_throwing_method(&webapp, "openInvoice", "invoice exploded");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .open_invoice("https://example.com/pay")
+            .await
+            .expect_err("throws");
+
+        assert_eq!(err.as_string().as_deref(), Some("invoice exploded"));
+    }
+
+    #[wasm_bindgen_test]
+    fn download_file_with_callback_serialises_the_params_and_reports_the_file_id() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "downloadFile", "'file-42'");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.download_file_with_callback(download_params(), move |file_id| {
+            sink.borrow_mut().push(file_id);
+        })
+        .expect("downloadFile");
+
+        let params = first_argument(&webapp);
+        assert_eq!(
+            string_of(&params, "url").as_deref(),
+            Some("https://example.com/a.bin")
+        );
+        assert_eq!(string_of(&params, "file_name").as_deref(), Some("a.bin"));
+        assert!(
+            Reflect::get(&params, &"mime_type".into())
+                .expect("mime_type lookup")
+                .is_undefined()
+        );
+        assert_eq!(received.borrow().as_slice(), ["file-42"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn download_file_with_callback_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .download_file_with_callback(download_params(), |_| {})
+            .expect_err("no downloadFile");
+
+        assert!(err.is_undefined());
+    }
+
+    #[wasm_bindgen_test]
+    async fn download_file_serialises_the_params_and_resolves() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "downloadFile", "'file-42'");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let file_id = app
+            .download_file(download_params())
+            .await
+            .expect("resolved");
+
+        assert_eq!(file_id, "file-42");
+        let params = first_argument(&webapp);
+        assert_eq!(
+            string_of(&params, "url").as_deref(),
+            Some("https://example.com/a.bin")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn download_file_reports_a_throwing_call() {
+        let webapp = install_webapp();
+        add_throwing_method(&webapp, "downloadFile", "download exploded");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .download_file(download_params())
+            .await
+            .expect_err("throws");
+
+        assert_eq!(err.as_string().as_deref(), Some("download exploded"));
+    }
+
+    #[wasm_bindgen_test]
+    fn read_text_from_clipboard_with_callback_reports_the_text() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "readTextFromClipboard", "'clipboard text'");
+        let app = TelegramWebApp::instance().expect("instance");
+        let received = new_sink();
+        let sink = Rc::clone(&received);
+
+        app.read_text_from_clipboard_with_callback(move |text| {
+            sink.borrow_mut().push(text);
+        })
+        .expect("readTextFromClipboard");
+
+        assert_eq!(
+            calls_of(&webapp).as_slice(),
+            ["readTextFromClipboard=[null]"]
+        );
+        assert_eq!(received.borrow().as_slice(), ["clipboard text"]);
+    }
+
+    #[wasm_bindgen_test]
+    fn read_text_from_clipboard_with_callback_reports_a_missing_method() {
+        let _webapp = install_webapp();
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .read_text_from_clipboard_with_callback(|_| {})
+            .expect_err("no readTextFromClipboard");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("readTextFromClipboard is not a function")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn read_text_from_clipboard_with_callback_reports_a_failed_lookup() {
+        let webapp = install_webapp();
+        add_throwing_getter(&webapp, "readTextFromClipboard");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .read_text_from_clipboard_with_callback(|_| {})
+            .expect_err("getter throws");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("bridge refused the lookup")
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn read_text_from_clipboard_resolves_with_the_text() {
+        let webapp = install_webapp();
+        install_recorder(&webapp, "readTextFromClipboard", "'clipboard text'");
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let text = app.read_text_from_clipboard().await.expect("resolved");
+
+        assert_eq!(text, "clipboard text");
+    }
+
+    #[wasm_bindgen_test]
+    async fn read_text_from_clipboard_reports_a_method_that_is_not_callable() {
+        let webapp = install_webapp();
+        add_property(&webapp, "readTextFromClipboard", &JsValue::NULL);
+        let app = TelegramWebApp::instance().expect("instance");
+
+        let err = app
+            .read_text_from_clipboard()
+            .await
+            .expect_err("not callable");
+
+        assert_eq!(
+            err.as_string().as_deref(),
+            Some("readTextFromClipboard is not a function")
+        );
+    }
+}
