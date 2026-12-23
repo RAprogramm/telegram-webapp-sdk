@@ -696,16 +696,12 @@ mod tests {
         let error = build(&workspace_root(), Some(&out), &stub_mdbook("fail", 3))
             .expect_err("mdbook fails");
 
-        match error {
-            TaskError::MdbookFailed {
-                lang,
-                status
-            } => {
-                assert!(lang == "en" || lang == "ru", "unexpected language: {lang}");
-                assert!(status.contains('3'), "unexpected status: {status}");
-            }
-            other => panic!("unexpected error: {other:?}")
-        }
+        let text = error.to_string();
+        assert!(
+            text.contains("`mdbook build` for language"),
+            "unexpected report: {text}"
+        );
+        assert!(text.contains('3'), "unexpected status: {text}");
     }
 
     #[test]

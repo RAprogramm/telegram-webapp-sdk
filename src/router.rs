@@ -64,18 +64,17 @@ mod tests {
 
     use super::*;
 
-    fn noop() {}
-
-    #[test]
-    fn registers_pages() {
-        let router = Router::new().register("/", noop);
-        assert_eq!(router.pages.len(), 1);
-    }
-
     static COUNT: AtomicUsize = AtomicUsize::new(0);
 
     fn handler() {
         COUNT.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn registers_pages() {
+        let router = Router::new().register("/index", handler);
+        assert_eq!(router.pages.len(), 1);
+        assert_eq!(router.pages[0].path, "/index");
     }
 
     #[test]

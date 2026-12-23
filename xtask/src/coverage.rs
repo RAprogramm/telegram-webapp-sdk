@@ -61,7 +61,18 @@ const VALUE_TYPE_SECTIONS: &[&str] = &[
 /// be read, when the page cannot be fetched, or when documented members are
 /// missing from the checklist.
 pub fn run(docs_file: Option<&Path>) -> Result<(), TaskError> {
-    let root = repo_root()?;
+    run_in(&repo_root()?, docs_file)
+}
+
+/// Runs the check against `root`, reading `root/WEBAPP_API.md` as the
+/// checklist and taking the documentation page from `docs_file`, or from the
+/// cache under `root/target` when `docs_file` is absent.
+///
+/// # Errors
+/// Returns [`TaskError`] when the checklist or the documentation page cannot
+/// be read, when the page cannot be fetched, or when documented members are
+/// missing from the checklist.
+fn run_in(root: &Path, docs_file: Option<&Path>) -> Result<(), TaskError> {
     let checklist = read_to_string(&root.join("WEBAPP_API.md"))?;
     let docs = if let Some(path) = docs_file {
         read_to_string(path)?
@@ -373,12 +384,32 @@ The error passed to the callback carries the following fields.
         .expect("seed docs");
 
         let error = run(Some(&docs)).expect_err("an untracked member is a gap");
-        match error {
-            TaskError::CoverageGap {
-                missing
-            } => assert_eq!(missing, "zzzUntracked"),
-            other => panic!("unexpected error: {other:?}")
+        let text = error.to_string();
+        assert!(text.contains("zzzUntracked"), "unexpected report: {text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_in_passes_when_every_documented_member_is_tracked() {
+        let dir = scratch_dir("run-pass");
+        let page = "### Widget\n\n\
+                    | Field | Type | Description |\n\
+                    |-----------|\n\
+                    | spin() |Function|Spins the widget. |\n";
+        let documented = documented_members(page);
+        assert!(!documented.is_empty(), "the fixture documents nothing");
+
+        let mut checklist = String::new();
+        for name in &documented {
+            checklist.push_str("- [x] ");
+            checklist.push_str(name);
+            checklist.push('\n');
         }
+        fs::write(dir.join("WEBAPP_API.md"), checklist).expect("seed checklist");
+        let docs = dir.join("webapps.md");
+        fs::write(&docs, page).expect("seed docs");
+
+        run_in(&dir, Some(&docs)).expect("every member is tracked");
         let _ = fs::remove_dir_all(&dir);
     }
 

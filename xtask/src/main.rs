@@ -448,17 +448,10 @@ mod tests {
             std::path::Path::new("WEBAPP_API.md"),
             std::io::Error::new(std::io::ErrorKind::NotFound, "gone")
         );
-        match error {
-            TaskError::Io {
-                action,
-                path,
-                ..
-            } => {
-                assert_eq!(action, "read");
-                assert_eq!(path, "WEBAPP_API.md");
-            }
-            other => panic!("unexpected error: {other:?}")
-        }
+        assert!(
+            error.to_string().contains("failed to read `WEBAPP_API.md`"),
+            "unexpected report: {error}"
+        );
     }
 
     #[test]

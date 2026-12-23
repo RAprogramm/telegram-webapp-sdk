@@ -66,7 +66,16 @@ impl ApiIndex {
 /// Returns [`TaskError`] when a source file cannot be read, an API path in
 /// prose does not exist, or the wiki sidebar is asymmetric.
 pub fn run() -> Result<(), TaskError> {
-    let root = repo_root()?;
+    run_in(&repo_root()?)
+}
+
+/// Runs the check against `root`, scanning `root/src` for the public API and
+/// `root/README.md`, `root/llms.txt`, `root/wiki` and `root/skills` for prose.
+///
+/// # Errors
+/// Returns [`TaskError`] when a source file cannot be read, an API path in
+/// prose does not exist, or the wiki sidebar is asymmetric.
+fn run_in(root: &Path) -> Result<(), TaskError> {
     let index = build_api_index(&root.join("src"))?;
 
     let mut docs: Vec<PathBuf> = Vec::new();
@@ -230,6 +239,9 @@ fn strip_crate_root(path: &str) -> String {
 /// expand to one name per entry; `as` renames win over the original segment.
 fn reexported_names(statement: &str) -> Vec<String> {
     let text = statement.trim();
+    if let Some(brace_pos) = text.find('{') {
+        return braced_names(&text[brace_pos + 1..]);
+    }
     let (path_part, alias) = match text.split_once(" as ") {
         Some((path, name)) => (path.trim(), Some(name.trim().to_string())),
         None => (text, None)
@@ -239,23 +251,26 @@ fn reexported_names(statement: &str) -> Vec<String> {
     }
     let path_part = path_part.strip_prefix("crate::").unwrap_or(path_part);
     let path_part = strip_crate_root(path_part);
-    if let Some(brace_pos) = path_part.find('{') {
-        let inner = path_part[brace_pos + 1..].trim_end_matches('}');
-        return inner
-            .split(',')
-            .map(str::trim)
-            .filter(|item| !item.is_empty() && !item.ends_with("::*"))
-            .map(|item| match item.split_once(" as ") {
-                Some((_, name)) => name.trim().to_string(),
-                None => item.strip_prefix("self::").unwrap_or(item).to_string()
-            })
-            .collect();
-    }
     let last = path_part.rsplit("::").next().unwrap_or_default();
     if last.is_empty() || last == "self" {
         return Vec::new();
     }
     vec![alias.unwrap_or_else(|| last.to_string())]
+}
+
+/// Expands the comma-separated entries of a `pub use ... { ... }` group into
+/// the names each entry introduces, honouring per-entry `as` renames.
+fn braced_names(inner: &str) -> Vec<String> {
+    inner
+        .trim_end_matches('}')
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty() && !item.ends_with("::*"))
+        .map(|item| match item.split_once(" as ") {
+            Some((_, name)) => name.trim().to_string(),
+            None => item.strip_prefix("self::").unwrap_or(item).to_string()
+        })
+        .collect()
 }
 
 /// Reports `file:line: unknown API path ...` for every `::` path in Rust
@@ -380,6 +395,22 @@ mod tests {
     }
 
     #[test]
+    fn module_path_reports_a_file_outside_the_source_root() {
+        let error = module_path(Path::new("/tmp/x/src"), Path::new("/tmp/other.rs"))
+            .expect_err("the file lives outside the source root");
+
+        assert!(
+            error.to_string().contains("relativising"),
+            "unexpected report: {error}"
+        );
+    }
+
+    #[test]
+    fn module_path_accepts_a_file_without_a_parent_directory() {
+        assert_eq!(module_path(Path::new(""), Path::new("lib.rs")).unwrap(), "");
+    }
+
+    #[test]
     fn strip_crate_root_only_touches_crate_names() {
         assert_eq!(strip_crate_root("telegram_webapp_sdk::api::x"), "api::x");
         assert_eq!(
@@ -401,6 +432,7 @@ mod tests {
         assert_eq!(reexported_names("foo::Bar as Baz"), ["Baz"]);
         assert_eq!(reexported_names("crate::macros::*"), [] as [String; 0]);
         assert_eq!(reexported_names("self"), [] as [String; 0]);
+        assert_eq!(reexported_names("types::{A, B as C, D::*}"), ["A", "C"]);
     }
 
     fn write_fixture(dir: &Path, rel: &str, body: &str) {
@@ -525,6 +557,77 @@ mod tests {
             issues
                 .iter()
                 .any(|i| i.contains("Orphan-en.md is not linked"))
+        );
+    }
+
+    fn minimal_root(tmp: &std::path::Path) {
+        write_fixture(
+            tmp,
+            "src/lib.rs",
+            "pub mod webapp;\npub use webapp::TelegramWebApp;\n"
+        );
+        write_fixture(tmp, "src/webapp.rs", "pub struct TelegramWebApp;\n");
+    }
+
+    fn sidebar_fixtures(tmp: &std::path::Path) {
+        write_fixture(tmp, "wiki/Home-en.md", "# Home\n");
+        write_fixture(tmp, "wiki/Главная.md", "# Главная\n");
+        write_fixture(
+            tmp,
+            "wiki/_Sidebar.md",
+            concat!(
+                "## 🇬🇧 English\n\n- [Home](https://x/wiki/Home-en)\n\n",
+                "## 🇷🇺 Русский\n\n- [Главная](https://x/wiki/%D0%93%D0%BB%D0%B0%D0%B2%D0%BD%D0%B0%D1%8F)\n\n",
+                "## 📚 Reference\n"
+            )
+        );
+    }
+
+    #[test]
+    fn run_in_passes_on_a_tree_whose_docs_match_its_api() {
+        let tmp = tempfile::tempdir().unwrap();
+        minimal_root(tmp.path());
+        sidebar_fixtures(tmp.path());
+        write_fixture(
+            tmp.path(),
+            "README.md",
+            "```rust\nuse telegram_webapp_sdk::webapp::TelegramWebApp;\n```\n"
+        );
+
+        run_in(tmp.path()).unwrap();
+    }
+
+    #[test]
+    fn run_in_reports_an_api_path_the_crate_does_not_export() {
+        let tmp = tempfile::tempdir().unwrap();
+        minimal_root(tmp.path());
+        sidebar_fixtures(tmp.path());
+        write_fixture(
+            tmp.path(),
+            "README.md",
+            "```rust\nuse telegram_webapp_sdk::webapp::Ghost;\n```\n"
+        );
+
+        let error = run_in(tmp.path()).expect_err("the README names a ghost");
+
+        assert!(
+            error.to_string().contains("1 unknown API path"),
+            "unexpected report: {error}"
+        );
+    }
+
+    #[test]
+    fn run_in_reports_a_sidebar_with_an_unlinked_page() {
+        let tmp = tempfile::tempdir().unwrap();
+        minimal_root(tmp.path());
+        sidebar_fixtures(tmp.path());
+        fs::write(tmp.path().join("wiki").join("Orphan-en.md"), "# Orphan\n").unwrap();
+
+        let error = run_in(tmp.path()).expect_err("the wiki holds an orphan");
+
+        assert!(
+            error.to_string().contains("1 sidebar issue"),
+            "unexpected report: {error}"
         );
     }
 

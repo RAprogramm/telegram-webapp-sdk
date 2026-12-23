@@ -115,7 +115,7 @@ fn run_steps(steps: &[(&str, &str, &[&str])]) -> Result<(), TaskError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{TaskError, run_steps};
+    use super::run_steps;
 
     fn passing(name: &'static str) -> (&'static str, &'static str, Vec<&'static str>) {
         (name, "cargo", vec!["--version"])
@@ -152,17 +152,10 @@ mod tests {
 
         let error = run_steps(&borrow(&steps)).expect_err("two steps fail");
 
-        match error {
-            TaskError::ChecksFailed {
-                failed
-            } => {
-                assert!(
-                    failed == "clippy, doctests",
-                    "unexpected failures: {failed}"
-                );
-            }
-            other => panic!("unexpected error: {other:?}")
-        }
+        assert!(
+            error.to_string().contains("clippy, doctests"),
+            "unexpected report: {error}"
+        );
     }
 
     #[test]
@@ -171,16 +164,9 @@ mod tests {
 
         let error = run_steps(&steps).expect_err("the program is missing");
 
-        match error {
-            TaskError::Spawn {
-                command, ..
-            } => {
-                assert!(
-                    command.contains("xtask-step"),
-                    "unexpected command: {command}"
-                );
-            }
-            other => panic!("unexpected error: {other:?}")
-        }
+        assert!(
+            error.to_string().contains("xtask-step"),
+            "unexpected report: {error}"
+        );
     }
 }

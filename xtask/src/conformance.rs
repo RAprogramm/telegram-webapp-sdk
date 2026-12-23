@@ -27,11 +27,21 @@ const BRIDGE_URL: &str = "https://telegram.org/js/telegram-web-app.js";
 /// Returns [`TaskError`] when the checklist or bridge cannot be read, or when
 /// checklist entries are missing from the bridge.
 pub fn run(js_file: Option<&Path>) -> Result<(), TaskError> {
-    let root = repo_root()?;
+    run_in(&repo_root()?, js_file)
+}
+
+/// Runs the check against `root`, reading `root/WEBAPP_API.md` as the
+/// checklist and taking the bridge script from `js_file`, or from the cache
+/// under `root/target` when `js_file` is absent.
+///
+/// # Errors
+/// Returns [`TaskError`] when the checklist or bridge cannot be read, or when
+/// checklist entries are missing from the bridge.
+fn run_in(root: &Path, js_file: Option<&Path>) -> Result<(), TaskError> {
     let checklist = read_to_string(&root.join("WEBAPP_API.md"))?;
     let bridge = match js_file {
         Some(path) => read_to_string(path)?,
-        None => fetch_bridge(&root)?
+        None => fetch_bridge(root)?
     };
 
     let items = checklist_items(&checklist)?;
@@ -214,15 +224,33 @@ mod tests {
         assert!(!expected.is_empty());
 
         let error = run(Some(&bridge)).expect_err("an empty bridge drifts");
-        match error {
-            TaskError::ConformanceDrift {
-                missing
-            } => {
-                let reported: BTreeSet<&str> = missing.split(',').map(str::trim).collect();
-                assert_eq!(reported, expected);
-            }
-            other => panic!("unexpected error: {other:?}")
-        }
+        let message = error.to_string();
+        assert_eq!(missing_listed(&message), expected);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn missing_listed(message: &str) -> BTreeSet<&str> {
+        message
+            .split_once("bridge: ")
+            .map_or_else(BTreeSet::new, |(_, missing)| {
+                missing.split(',').map(str::trim).collect()
+            })
+    }
+
+    #[test]
+    fn run_in_passes_when_every_checklist_entry_exists_in_the_bridge() {
+        let dir = scratch_dir("run-pass");
+        fs::write(dir.join("WEBAPP_API.md"), MARKDOWN).expect("seed checklist");
+        let bridge = dir.join("bridge.js");
+        fs::write(
+            &bridge,
+            "WebApp.ready = function () {};\n\
+             WebApp.brandNewMethod = function () {};\n\
+             receiveWebViewEvent('themeChanged');\n"
+        )
+        .expect("seed bridge");
+
+        run_in(&dir, Some(&bridge)).expect("every entry exists");
         let _ = fs::remove_dir_all(&dir);
     }
 

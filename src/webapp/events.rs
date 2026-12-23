@@ -337,10 +337,7 @@ mod tests {
     }
 
     fn failure<T>(result: Result<T, JsValue>) -> JsValue {
-        match result {
-            Ok(_) => panic!("the registration must fail"),
-            Err(error) => error
-        }
+        result.err().expect("the registration must fail")
     }
 
     #[wasm_bindgen_test]

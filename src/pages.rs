@@ -19,3 +19,26 @@ collect!(Page);
 pub const fn iter() -> inventory::iter<Page> {
     inventory::iter::<Page>
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Page, iter};
+
+    fn index() {}
+
+    inventory::submit! {
+        Page {
+            path: "/listed",
+            handler: index
+        }
+    }
+
+    #[test]
+    fn iter_lists_every_registered_page() {
+        let mut paths = Vec::new();
+        for page in iter() {
+            paths.push(page.path);
+        }
+        assert!(paths.contains(&"/listed"), "unexpected pages: {paths:?}");
+    }
+}

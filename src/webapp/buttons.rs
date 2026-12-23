@@ -1637,11 +1637,12 @@ mod tests {
         let hits = Rc::new(Cell::new(0usize));
         let tracker = Rc::clone(&hits);
 
-        let Err(err) = app.set_bottom_button_callback(BottomButton::Main, move || {
-            tracker.set(tracker.get() + 1);
-        }) else {
-            panic!("registration must fail");
-        };
+        let err = app
+            .set_bottom_button_callback(BottomButton::Main, move || {
+                tracker.set(tracker.get() + 1);
+            })
+            .err()
+            .expect("registration must fail");
 
         assert_eq!(
             err.as_string().as_deref(),
@@ -1659,11 +1660,12 @@ mod tests {
         let hits = Rc::new(Cell::new(0usize));
         let tracker = Rc::clone(&hits);
 
-        let Err(err) = app.set_bottom_button_callback(BottomButton::Main, move || {
-            tracker.set(tracker.get() + 1);
-        }) else {
-            panic!("registration must fail");
-        };
+        let err = app
+            .set_bottom_button_callback(BottomButton::Main, move || {
+                tracker.set(tracker.get() + 1);
+            })
+            .err()
+            .expect("registration must fail");
 
         assert_eq!(err.as_string().as_deref(), Some("click exploded"));
         assert_eq!(hits.get(), 0);
@@ -1677,11 +1679,12 @@ mod tests {
         let hits = Rc::new(Cell::new(0usize));
         let tracker = Rc::clone(&hits);
 
-        let Err(err) = app.set_bottom_button_callback(BottomButton::Secondary, move || {
-            tracker.set(tracker.get() + 1);
-        }) else {
-            panic!("registration must fail");
-        };
+        let err = app
+            .set_bottom_button_callback(BottomButton::Secondary, move || {
+                tracker.set(tracker.get() + 1);
+            })
+            .err()
+            .expect("registration must fail");
 
         assert_eq!(err.as_string().as_deref(), Some("unavailable"));
         assert_eq!(hits.get(), 0);
@@ -1694,11 +1697,12 @@ mod tests {
         let hits = Rc::new(Cell::new(0usize));
         let tracker = Rc::clone(&hits);
 
-        let Err(err) = app.set_bottom_button_callback(BottomButton::Secondary, move || {
-            tracker.set(tracker.get() + 1);
-        }) else {
-            panic!("registration must fail");
-        };
+        let err = app
+            .set_bottom_button_callback(BottomButton::Secondary, move || {
+                tracker.set(tracker.get() + 1);
+            })
+            .err()
+            .expect("registration must fail");
 
         assert!(err.is_undefined());
         assert_eq!(hits.get(), 0);
@@ -1779,9 +1783,10 @@ mod tests {
         let hits = Rc::new(Cell::new(0usize));
         let tracker = Rc::clone(&hits);
 
-        let Err(err) = app.set_back_button_callback(move || tracker.set(tracker.get() + 1)) else {
-            panic!("registration must fail");
-        };
+        let err = app
+            .set_back_button_callback(move || tracker.set(tracker.get() + 1))
+            .err()
+            .expect("registration must fail");
 
         assert_eq!(
             err.as_string().as_deref(),
@@ -1854,10 +1859,10 @@ mod tests {
         let hits = Rc::new(Cell::new(0usize));
         let tracker = Rc::clone(&hits);
 
-        let Err(err) = app.set_settings_button_callback(move || tracker.set(tracker.get() + 1))
-        else {
-            panic!("registration must fail");
-        };
+        let err = app
+            .set_settings_button_callback(move || tracker.set(tracker.get() + 1))
+            .err()
+            .expect("registration must fail");
 
         assert_eq!(
             err.as_string().as_deref(),
