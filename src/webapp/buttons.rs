@@ -384,6 +384,24 @@ impl TelegramWebApp {
             .unwrap_or(false)
     }
 
+    /// Returns the read-only type discriminator of the button.
+    ///
+    /// The value is `main` for [`BottomButton::Main`] and `secondary` for
+    /// [`BottomButton::Secondary`]; `None` when the client does not report it.
+    ///
+    /// # Examples
+    /// ```no_run
+    /// use telegram_webapp_sdk::webapp::{BottomButton, TelegramWebApp};
+    ///
+    /// if let Some(app) = TelegramWebApp::instance() {
+    ///     let _ = app.bottom_button_type(BottomButton::Main);
+    /// }
+    /// ```
+    #[must_use]
+    pub fn bottom_button_type(&self, button: BottomButton) -> Option<String> {
+        self.bottom_button_property(button, "type")?.as_string()
+    }
+
     /// Update bottom button state via `setParams`.
     ///
     /// # Errors

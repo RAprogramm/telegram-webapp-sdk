@@ -181,6 +181,28 @@ pub fn is_biometric_available() -> Result<bool, JsValue> {
         .ok_or_else(|| JsValue::from_str("isBiometricAvailable not a bool"))
 }
 
+/// Returns `Telegram.WebApp.BiometricManager.biometricType`.
+///
+/// The value is one of `finger`, `face`, `unknown` or empty when the platform
+/// does not report a type.
+///
+/// # Errors
+/// Returns `Err(JsValue)` if the property is unavailable or not a string.
+///
+/// # Examples
+/// ```no_run
+/// use telegram_webapp_sdk::api::biometric::biometric_type;
+///
+/// let _ = biometric_type();
+/// ```
+pub fn biometric_type() -> Result<String, JsValue> {
+    let biom = biometric_object()?;
+    let value = Reflect::get(&biom, &JsValue::from_str("biometricType"))?;
+    value
+        .as_string()
+        .ok_or_else(|| JsValue::from_str("biometricType not a string"))
+}
+
 /// Returns `Telegram.WebApp.BiometricManager.isAccessRequested`.
 ///
 /// # Errors
@@ -450,6 +472,21 @@ mod tests {
     fn is_biometric_available_err() {
         let _ = setup_biometric();
         assert!(is_biometric_available().is_err());
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn biometric_type_ok() {
+        let biom = setup_biometric();
+        let _ = Reflect::set(&biom, &"biometricType".into(), &JsValue::from_str("finger"));
+        assert_eq!(biometric_type().expect("biometric_type").as_str(), "finger");
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn biometric_type_err() {
+        let _ = setup_biometric();
+        assert!(biometric_type().is_err());
     }
 
     #[wasm_bindgen_test]

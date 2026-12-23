@@ -62,6 +62,27 @@ impl TelegramWebApp {
         TelegramContext::get_raw_init_data()
     }
 
+    /// Returns the unvalidated `WebApp.initDataUnsafe` object.
+    ///
+    /// The object is built by the Telegram client from the same payload as
+    /// `initData`, but it is **not** signed and must never be trusted on the
+    /// server. Use [`Self::get_raw_init_data`] for anything that leaves the
+    /// Mini App.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use telegram_webapp_sdk::TelegramWebApp;
+    ///
+    /// if let Some(app) = TelegramWebApp::instance() {
+    ///     let _ = app.init_data_unsafe();
+    /// }
+    /// ```
+    #[must_use]
+    pub fn init_data_unsafe(&self) -> Option<JsValue> {
+        Reflect::get(&self.inner, &"initDataUnsafe".into()).ok()
+    }
+
     /// Call `WebApp.sendData(data)`.
     ///
     /// # Errors

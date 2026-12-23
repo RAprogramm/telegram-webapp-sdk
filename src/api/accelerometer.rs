@@ -88,6 +88,25 @@ pub fn get_acceleration() -> Option<Acceleration> {
     })
 }
 
+/// Returns whether accelerometer tracking is currently active.
+///
+/// # Errors
+/// Returns [`JsValue`] when the accelerometer object is unavailable or when
+/// the flag is missing or not a boolean.
+///
+/// # Examples
+/// ```no_run
+/// # use telegram_webapp_sdk::api::accelerometer::is_started;
+/// let _ = is_started();
+/// ```
+pub fn is_started() -> Result<bool, JsValue> {
+    let accel = accelerometer_object()?;
+    let value = Reflect::get(&accel, &"isStarted".into())?;
+    value
+        .as_bool()
+        .ok_or_else(|| JsValue::from_str("isStarted is not a boolean"))
+}
+
 /// Registers a callback for `accelerometerStarted` event.
 ///
 /// ⚠️ The closure must be kept alive for as long as it is needed.
@@ -208,6 +227,26 @@ mod tests {
                 z: 3.0
             }
         );
+    }
+
+    #[wasm_bindgen_test]
+    fn is_started_ok() {
+        let (_webapp, accel) = setup_accelerometer();
+        let _ = Reflect::set(&accel, &"isStarted".into(), &JsValue::from_bool(true));
+        assert_eq!(is_started(), Ok(true));
+    }
+
+    #[wasm_bindgen_test]
+    fn is_started_reports_missing_flag() {
+        let _ = setup_accelerometer();
+        assert!(is_started().is_err());
+    }
+
+    #[wasm_bindgen_test]
+    fn is_started_reports_wrong_type() {
+        let (_webapp, accel) = setup_accelerometer();
+        let _ = Reflect::set(&accel, &"isStarted".into(), &JsValue::from_f64(1.0));
+        assert!(is_started().is_err());
     }
 
     #[wasm_bindgen_test]

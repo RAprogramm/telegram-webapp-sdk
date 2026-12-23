@@ -87,6 +87,44 @@ pub fn get_orientation() -> Option<Orientation> {
     })
 }
 
+/// Returns whether device orientation tracking is currently active.
+///
+/// # Errors
+/// Returns [`JsValue`] when the sensor object is unavailable or when the flag
+/// is missing or not a boolean.
+///
+/// # Examples
+/// ```no_run
+/// # use telegram_webapp_sdk::api::device_orientation::is_started;
+/// let _ = is_started();
+/// ```
+pub fn is_started() -> Result<bool, JsValue> {
+    let orientation = device_orientation_object()?;
+    let value = Reflect::get(&orientation, &"isStarted".into())?;
+    value
+        .as_bool()
+        .ok_or_else(|| JsValue::from_str("isStarted is not a boolean"))
+}
+
+/// Returns whether the device reports absolute orientation data.
+///
+/// # Errors
+/// Returns [`JsValue`] when the sensor object is unavailable or when the flag
+/// is missing or not a boolean.
+///
+/// # Examples
+/// ```no_run
+/// # use telegram_webapp_sdk::api::device_orientation::is_absolute;
+/// let _ = is_absolute();
+/// ```
+pub fn is_absolute() -> Result<bool, JsValue> {
+    let orientation = device_orientation_object()?;
+    let value = Reflect::get(&orientation, &"absolute".into())?;
+    value
+        .as_bool()
+        .ok_or_else(|| JsValue::from_str("absolute is not a boolean"))
+}
+
 /// Registers a callback for `deviceOrientationStarted` event.
 ///
 /// # Errors
@@ -199,6 +237,33 @@ mod tests {
                 gamma: 30.0
             }
         );
+    }
+
+    #[wasm_bindgen_test]
+    fn is_started_ok() {
+        let (_webapp, orientation) = setup_device_orientation();
+        let _ = Reflect::set(&orientation, &"isStarted".into(), &JsValue::from_bool(true));
+        assert_eq!(is_started(), Ok(true));
+    }
+
+    #[wasm_bindgen_test]
+    fn is_started_reports_missing_flag() {
+        let _ = setup_device_orientation();
+        assert!(is_started().is_err());
+    }
+
+    #[wasm_bindgen_test]
+    fn is_absolute_ok() {
+        let (_webapp, orientation) = setup_device_orientation();
+        let _ = Reflect::set(&orientation, &"absolute".into(), &JsValue::from_bool(false));
+        assert_eq!(is_absolute(), Ok(false));
+    }
+
+    #[wasm_bindgen_test]
+    fn is_absolute_reports_wrong_type() {
+        let (_webapp, orientation) = setup_device_orientation();
+        let _ = Reflect::set(&orientation, &"absolute".into(), &JsValue::from_f64(1.0));
+        assert!(is_absolute().is_err());
     }
 
     #[wasm_bindgen_test]

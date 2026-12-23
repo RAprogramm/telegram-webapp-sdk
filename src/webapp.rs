@@ -58,6 +58,19 @@ mod tests {
 
     #[wasm_bindgen_test]
     #[allow(dead_code, clippy::unused_unit)]
+    fn init_data_unsafe_reads_the_client_object() {
+        let webapp = setup_webapp();
+        let unsafe_data = Object::new();
+        let _ = Reflect::set(&unsafe_data, &"startParam".into(), &"fullscreen".into());
+        let _ = Reflect::set(&webapp, &"initDataUnsafe".into(), &unsafe_data);
+
+        let app = TelegramWebApp::instance().unwrap();
+        let payload = app.init_data_unsafe().expect("initDataUnsafe");
+        assert!(payload.is_object());
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
     fn hide_keyboard_calls_js() {
         let webapp = setup_webapp();
         let called = Rc::new(Cell::new(false));
@@ -386,6 +399,7 @@ mod tests {
         let _ = Reflect::set(&button, &"isActive".into(), &JsValue::TRUE);
         let _ = Reflect::set(&button, &"isProgressVisible".into(), &JsValue::FALSE);
         let _ = Reflect::set(&button, &"hasShineEffect".into(), &JsValue::TRUE);
+        let _ = Reflect::set(&button, &"type".into(), &"main".into());
 
         let _ = Reflect::set(&webapp, &"MainButton".into(), &button);
 
@@ -406,6 +420,10 @@ mod tests {
         assert!(app.is_bottom_button_active(BottomButton::Main));
         assert!(!app.is_bottom_button_progress_visible(BottomButton::Main));
         assert!(app.bottom_button_has_shine_effect(BottomButton::Main));
+        assert_eq!(
+            app.bottom_button_type(BottomButton::Main),
+            Some("main".into())
+        );
     }
 
     #[wasm_bindgen_test]

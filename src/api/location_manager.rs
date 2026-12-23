@@ -66,6 +66,86 @@ pub fn open_settings() -> Result<(), JsValue> {
     Ok(())
 }
 
+/// Returns `Telegram.WebApp.LocationManager.isInited`.
+///
+/// # Errors
+/// Returns `Err(JsValue)` if the property is unavailable or not a boolean.
+///
+/// # Examples
+/// ```
+/// use telegram_webapp_sdk::api::location_manager::is_inited;
+/// # fn run() -> Result<(), wasm_bindgen::JsValue> {
+/// let _ = is_inited()?;
+/// # Ok(()) }
+/// ```
+pub fn is_inited() -> Result<bool, JsValue> {
+    let manager = location_manager_object()?;
+    let value = Reflect::get(&manager, &JsValue::from_str("isInited"))?;
+    value
+        .as_bool()
+        .ok_or_else(|| JsValue::from_str("isInited is not a boolean"))
+}
+
+/// Returns `Telegram.WebApp.LocationManager.isLocationAvailable`.
+///
+/// # Errors
+/// Returns `Err(JsValue)` if the property is unavailable or not a boolean.
+///
+/// # Examples
+/// ```
+/// use telegram_webapp_sdk::api::location_manager::is_location_available;
+/// # fn run() -> Result<(), wasm_bindgen::JsValue> {
+/// let _ = is_location_available()?;
+/// # Ok(()) }
+/// ```
+pub fn is_location_available() -> Result<bool, JsValue> {
+    let manager = location_manager_object()?;
+    let value = Reflect::get(&manager, &JsValue::from_str("isLocationAvailable"))?;
+    value
+        .as_bool()
+        .ok_or_else(|| JsValue::from_str("isLocationAvailable is not a boolean"))
+}
+
+/// Returns `Telegram.WebApp.LocationManager.isAccessRequested`.
+///
+/// # Errors
+/// Returns `Err(JsValue)` if the property is unavailable or not a boolean.
+///
+/// # Examples
+/// ```
+/// use telegram_webapp_sdk::api::location_manager::is_access_requested;
+/// # fn run() -> Result<(), wasm_bindgen::JsValue> {
+/// let _ = is_access_requested()?;
+/// # Ok(()) }
+/// ```
+pub fn is_access_requested() -> Result<bool, JsValue> {
+    let manager = location_manager_object()?;
+    let value = Reflect::get(&manager, &JsValue::from_str("isAccessRequested"))?;
+    value
+        .as_bool()
+        .ok_or_else(|| JsValue::from_str("isAccessRequested is not a boolean"))
+}
+
+/// Returns `Telegram.WebApp.LocationManager.isAccessGranted`.
+///
+/// # Errors
+/// Returns `Err(JsValue)` if the property is unavailable or not a boolean.
+///
+/// # Examples
+/// ```
+/// use telegram_webapp_sdk::api::location_manager::is_access_granted;
+/// # fn run() -> Result<(), wasm_bindgen::JsValue> {
+/// let _ = is_access_granted()?;
+/// # Ok(()) }
+/// ```
+pub fn is_access_granted() -> Result<bool, JsValue> {
+    let manager = location_manager_object()?;
+    let value = Reflect::get(&manager, &JsValue::from_str("isAccessGranted"))?;
+    value
+        .as_bool()
+        .ok_or_else(|| JsValue::from_str("isAccessGranted is not a boolean"))
+}
+
 /// Registers a callback for `locationManagerUpdated` events.
 ///
 /// # Errors
@@ -210,6 +290,70 @@ mod tests {
     fn open_settings_err() {
         let _ = setup_location_manager();
         assert!(open_settings().is_err());
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_inited_ok() {
+        let (_webapp, manager) = setup_location_manager();
+        let _ = Reflect::set(&manager, &"isInited".into(), &JsValue::from(true));
+        assert!(is_inited().expect("is_inited"));
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_inited_err() {
+        let _ = setup_location_manager();
+        assert!(is_inited().is_err());
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_location_available_ok() {
+        let (_webapp, manager) = setup_location_manager();
+        let _ = Reflect::set(
+            &manager,
+            &"isLocationAvailable".into(),
+            &JsValue::from(false)
+        );
+        assert!(!is_location_available().expect("is_location_available"));
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_location_available_err() {
+        let _ = setup_location_manager();
+        assert!(is_location_available().is_err());
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_access_requested_ok() {
+        let (_webapp, manager) = setup_location_manager();
+        let _ = Reflect::set(&manager, &"isAccessRequested".into(), &JsValue::from(true));
+        assert!(is_access_requested().expect("is_access_requested"));
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_access_requested_err() {
+        let _ = setup_location_manager();
+        assert!(is_access_requested().is_err());
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_access_granted_ok() {
+        let (_webapp, manager) = setup_location_manager();
+        let _ = Reflect::set(&manager, &"isAccessGranted".into(), &JsValue::from(true));
+        assert!(is_access_granted().expect("is_access_granted"));
+    }
+
+    #[wasm_bindgen_test]
+    #[allow(dead_code, clippy::unused_unit)]
+    fn is_access_granted_err() {
+        let _ = setup_location_manager();
+        assert!(is_access_granted().is_err());
     }
 
     #[wasm_bindgen_test]
