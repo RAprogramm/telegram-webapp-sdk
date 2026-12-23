@@ -398,6 +398,7 @@ jobs:
             --test leptos \
             --test macros \
             --test try_init_sdk \
+            --test yew_context \
             --lcov --output-path lcov-wasm.info
 
       - name: Upload WASM coverage to Codecov
