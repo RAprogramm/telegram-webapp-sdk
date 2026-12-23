@@ -282,8 +282,9 @@ fn write_cache(cache: &Path, body: &str) -> Result<(), TaskError> {
     fs::write(cache, body).map_err(|error| io_error("write", cache, error))
 }
 
-fn print_usage() {
-    println!(
+/// The `help` message listing every subcommand and its options.
+fn usage() -> String {
+    String::from(
         "xtask — development tasks for telegram-webapp-sdk
 
 Commands:
@@ -299,7 +300,11 @@ Commands:
                         (default output: <workspace>/target/site)
   help                  show this message
 "
-    );
+    )
+}
+
+fn print_usage() {
+    println!("{}", usage());
 }
 
 #[cfg(test)]
@@ -314,7 +319,7 @@ mod tests {
 
     use super::{
         TaskError, fetch_cached, io_error, parse_conformance_js, parse_coverage_docs,
-        parse_site_out, repo_root, write_cache
+        parse_site_out, repo_root, usage, write_cache
     };
 
     fn args(items: &[&str]) -> std::vec::IntoIter<OsString> {
@@ -474,6 +479,44 @@ mod tests {
         let error = fetch_cached("http://127.0.0.1:1/telegram-web-app.js", &cache)
             .expect_err("unreachable");
         assert!(matches!(error, TaskError::Fetch { .. }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn usage_lists_every_subcommand() {
+        let text = usage();
+        for command in [
+            "check-all",
+            "conformance",
+            "coverage",
+            "docs-check",
+            "site",
+            "help"
+        ] {
+            assert!(
+                text.contains(command),
+                "missing {command} from the help text"
+            );
+        }
+        assert!(
+            text.contains("--out DIR"),
+            "the site output option is missing"
+        );
+        assert!(
+            text.contains("--js F"),
+            "the conformance bridge option is missing"
+        );
+        assert!(
+            text.contains("--docs F"),
+            "the coverage docs option is missing"
+        );
+    }
+
+    #[test]
+    fn write_cache_reports_a_directory_as_the_target() {
+        let dir = scratch_dir("write-cache-bad");
+        let error = write_cache(&dir, "body").expect_err("directory target");
+        assert!(matches!(error, TaskError::Io { action, .. } if action == "write"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

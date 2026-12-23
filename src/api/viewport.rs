@@ -171,4 +171,73 @@ mod tests {
         let _ = Reflect::set(&webapp, &"expand".into(), &JsValue::from_f64(1.0));
         assert!(expand_viewport().is_err());
     }
+
+    #[wasm_bindgen_test]
+    fn viewport_height_reports_a_number_and_rejects_anything_else() {
+        let webapp = setup_webapp();
+        let _ = Reflect::set(&webapp, &"viewportHeight".into(), &JsValue::from_f64(640.0));
+        assert_eq!(get_viewport_height(), Some(640.0));
+
+        let _ = Reflect::set(
+            &webapp,
+            &"viewportHeight".into(),
+            &JsValue::from_str("tall")
+        );
+        assert_eq!(get_viewport_height(), None);
+    }
+
+    #[wasm_bindgen_test]
+    fn viewport_height_is_none_when_the_property_is_absent() {
+        setup_webapp();
+        assert_eq!(get_viewport_height(), None);
+    }
+
+    #[wasm_bindgen_test]
+    fn width_and_stable_height_reject_non_numeric_values() {
+        let webapp = setup_webapp();
+        let _ = Reflect::set(&webapp, &"viewportWidth".into(), &JsValue::from_str("wide"));
+        let _ = Reflect::set(
+            &webapp,
+            &"viewportStableHeight".into(),
+            &JsValue::from_str("tall")
+        );
+        assert_eq!(get_viewport_width(), None);
+        assert_eq!(get_viewport_stable_height(), None);
+    }
+
+    #[wasm_bindgen_test]
+    fn is_expanded_reports_a_boolean_and_rejects_anything_else() {
+        let webapp = setup_webapp();
+        let _ = Reflect::set(&webapp, &"isExpanded".into(), &JsValue::from(true));
+        assert_eq!(get_is_expanded(), Some(true));
+
+        let _ = Reflect::set(&webapp, &"isExpanded".into(), &JsValue::from_str("yes"));
+        assert_eq!(get_is_expanded(), None);
+    }
+
+    #[wasm_bindgen_test]
+    fn on_viewport_changed_registers_the_handler() {
+        let webapp = setup_webapp();
+        let handlers = Object::new();
+        let on_event = Function::new_with_args("name", "this.handlers[name] = arguments[1];");
+        let _ = Reflect::set(&webapp, &"handlers".into(), &handlers);
+        let _ = Reflect::set(&webapp, &"onEvent".into(), &on_event);
+
+        let closure = Closure::wrap(Box::new(|| {}) as Box<dyn Fn()>);
+        on_viewport_changed(&closure);
+
+        let registered = Reflect::get(&handlers, &"viewportChanged".into()).expect("slot");
+        assert!(!registered.is_undefined());
+        closure.forget();
+    }
+
+    #[wasm_bindgen_test]
+    fn on_viewport_changed_is_a_noop_without_a_webapp() {
+        let win = window().unwrap();
+        let _ = Reflect::set(&win, &"Telegram".into(), &JsValue::UNDEFINED);
+
+        let closure = Closure::wrap(Box::new(|| {}) as Box<dyn Fn()>);
+        on_viewport_changed(&closure);
+        closure.forget();
+    }
 }
