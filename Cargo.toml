@@ -118,5 +118,15 @@ name = "sdk"
 harness = false
 required-features = ["mock"]
 
+# `wasm-bindgen-test` pins `minicov = "=0.3.8"`, and the profiling runtime that
+# 0.3.8 vendors predates the LLVM that current nightlies emit profile data with:
+# instrumented wasm tests then link, run green, and dump an empty profile. The
+# runtime vendored here is minicov 0.3.9, synced to llvmorg-23.1.0-rc3. It
+# carries version 0.3.8 because cargo discards a patch whose version does not
+# satisfy the pinned requirement. Drop this directory and the patch below as
+# soon as upstream raises the pin.
+[patch.crates-io]
+minicov = { path = "vendor/minicov" }
+
 [lints]
 workspace = true
