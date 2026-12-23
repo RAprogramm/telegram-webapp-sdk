@@ -366,9 +366,29 @@ fn copy_file(from: &Path, to: &Path) -> Result<(), TaskError> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{collections::HashMap, fs, path::PathBuf};
 
-    use super::{TaskError, build_slug_index, llms_txt, parse_sidebar, rewrite_links, slug_of};
+    use super::{
+        ItemKind, SidebarItem, TaskError, book_toml, build_regex, build_slug_index, copy_file,
+        llms_txt, parse_sidebar, push_item, read_file, rewrite_links, slug_of, write_file
+    };
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!(
+            "xtask-site-{tag}-{}-{}",
+            std::process::id(),
+            nanos()
+        ));
+        fs::create_dir_all(&dir).expect("scratch directory");
+        dir
+    }
+
+    fn nanos() -> u128 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos())
+    }
 
     const SIDEBAR: &str = "## 🌐 Language\n\n\
         [🇬🇧 English](https://github.com/RAprogramm/telegram-webapp-sdk/wiki/Home-en) | \
@@ -449,5 +469,118 @@ mod tests {
         let text = llms_txt(&HashMap::new());
         assert!(!text.contains("## Documentation"));
         assert!(text.contains("## Optional"));
+    }
+
+    #[test]
+    fn slug_of_keeps_the_last_segment_and_decodes_escapes() {
+        assert_eq!(
+            slug_of("https://example.com/guide/intro").expect("slug"),
+            "intro"
+        );
+        assert_eq!(slug_of("intro").expect("slug"), "intro");
+        assert_eq!(slug_of("https://example.com/a%20b").expect("slug"), "a b");
+    }
+
+    #[test]
+    fn slug_of_reports_an_undecodable_escape() {
+        assert!(matches!(
+            slug_of("https://example.com/%E0%A4%A"),
+            Err(TaskError::SlugDecode { value, .. }) if value == "%E0%A4%A"
+        ));
+    }
+
+    #[test]
+    fn push_item_appends_to_the_language_bucket() {
+        let mut books: HashMap<String, Vec<SidebarItem>> = HashMap::new();
+        push_item(
+            &mut books,
+            "en",
+            ItemKind::Home,
+            "Home",
+            Some("index".to_string())
+        );
+        push_item(&mut books, "en", ItemKind::Page, "Guide", None);
+        push_item(&mut books, "ru", ItemKind::Part, "Раздел", None);
+
+        let english = books.get("en").expect("english bucket");
+        assert_eq!(english.len(), 2);
+        assert_eq!(english[0].title, "Home");
+        assert_eq!(english[0].slug.as_deref(), Some("index"));
+        assert_eq!(english[1].title, "Guide");
+        assert_eq!(books.get("ru").expect("russian bucket").len(), 1);
+    }
+
+    #[test]
+    fn book_toml_points_at_the_language_book() {
+        let toml = book_toml("ru");
+        assert!(toml.contains("language = \"ru\""));
+        assert!(toml.contains("site-url = \"/telegram-webapp-sdk/ru/\""));
+        assert!(toml.contains("runnable = false"));
+    }
+
+    #[test]
+    fn build_regex_accepts_a_valid_pattern() {
+        assert!(build_regex(r"^\d+$").expect("regex").is_match("42"));
+    }
+
+    #[test]
+    fn build_regex_reports_an_invalid_pattern() {
+        assert!(matches!(
+            build_regex("*invalid("),
+            Err(TaskError::RegexBuild { pattern, .. }) if pattern == "*invalid("
+        ));
+    }
+
+    #[test]
+    fn read_file_returns_the_contents() {
+        let dir = scratch_dir("read-file");
+        let path = dir.join("page.md");
+        fs::write(&path, "# Title").expect("seed");
+        assert_eq!(read_file(&path).expect("read"), "# Title");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_reports_a_missing_file() {
+        let dir = scratch_dir("read-missing");
+        let error = read_file(&dir.join("absent.md")).expect_err("missing");
+        assert!(matches!(error, TaskError::Io { action, .. } if action == "read"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_file_creates_the_file() {
+        let dir = scratch_dir("write-file");
+        let path = dir.join("out.md");
+        write_file(&path, "body").expect("write");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "body");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_file_reports_a_directory_as_the_target() {
+        let dir = scratch_dir("write-bad");
+        let error = write_file(&dir, "body").expect_err("directory target");
+        assert!(matches!(error, TaskError::Io { action, .. } if action == "write"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_file_duplicates_the_source() {
+        let dir = scratch_dir("copy-file");
+        let from = dir.join("from.md");
+        let to = dir.join("to.md");
+        fs::write(&from, "copied").expect("seed");
+        copy_file(&from, &to).expect("copy");
+        assert_eq!(fs::read_to_string(&to).expect("read"), "copied");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_file_reports_a_missing_source() {
+        let dir = scratch_dir("copy-missing");
+        let error = copy_file(&dir.join("absent.md"), &dir.join("to.md")).expect_err("missing");
+        assert!(matches!(error, TaskError::Io { action, .. } if action.starts_with("copy `")));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
