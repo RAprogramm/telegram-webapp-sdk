@@ -66,3 +66,137 @@ pub fn use_safe_area() -> SafeAreaState {
 
     (*state).clone()
 }
+
+#[cfg(all(test, feature = "yew"))]
+mod tests {
+    use js_sys::{Function, Object, Reflect};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+    use web_sys::window;
+    use yew::prelude::{Html, function_component, html};
+
+    use super::*;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    #[function_component(SafeAreaProbe)]
+    fn safe_area_probe() -> Html {
+        let state = use_safe_area();
+        html! {
+            <p>
+                {
+                    format!(
+                        "{:?}|{:?}",
+                        state.area.map(|area| area.top),
+                        state.content.map(|area| area.bottom)
+                    )
+                }
+            </p>
+        }
+    }
+
+    fn install_webapp() -> Object {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let handlers = Object::new();
+        let on_event = Function::new_with_args("name", "this.handlers[name] = arguments[1];");
+        let off_event = Function::new_with_args("name", "this.handlers[name] = undefined;");
+        let _ = Reflect::set(&webapp, &"handlers".into(), &handlers);
+        let _ = Reflect::set(&webapp, &"onEvent".into(), &on_event);
+        let _ = Reflect::set(&webapp, &"offEvent".into(), &off_event);
+
+        let inset = Object::new();
+        let _ = Reflect::set(&inset, &"top".into(), &JsValue::from_f64(11.0));
+        let _ = Reflect::set(&inset, &"bottom".into(), &JsValue::from_f64(22.0));
+        let _ = Reflect::set(&inset, &"left".into(), &JsValue::from_f64(0.0));
+        let _ = Reflect::set(&inset, &"right".into(), &JsValue::from_f64(0.0));
+        let _ = Reflect::set(&webapp, &"safeAreaInset".into(), &inset);
+
+        let content = Object::new();
+        let _ = Reflect::set(&content, &"top".into(), &JsValue::from_f64(1.0));
+        let _ = Reflect::set(&content, &"bottom".into(), &JsValue::from_f64(2.0));
+        let _ = Reflect::set(&content, &"left".into(), &JsValue::from_f64(3.0));
+        let _ = Reflect::set(&content, &"right".into(), &JsValue::from_f64(4.0));
+        let _ = Reflect::set(&webapp, &"contentSafeAreaInset".into(), &content);
+
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+        webapp
+    }
+
+    fn render() -> (Object, web_sys::Element) {
+        let webapp = install_webapp();
+        let document = window().expect("window").document().expect("document");
+        let root = document.create_element("div").expect("root");
+        document
+            .body()
+            .expect("body")
+            .append_child(&root)
+            .expect("append");
+        yew::Renderer::<SafeAreaProbe>::with_root(root.clone()).render();
+        (webapp, root)
+    }
+
+    async fn settle() {
+        for _ in 0..64 {
+            let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&JsValue::NULL))
+                .await;
+        }
+    }
+
+    fn fire(webapp: &Object, name: &str) {
+        let handlers = Reflect::get(webapp, &"handlers".into()).expect("handlers");
+        let handlers: Object = handlers.dyn_into().expect("handlers object");
+        let handler = Reflect::get(&handlers, &name.into()).expect("handler slot");
+        let handler = handler.dyn_ref::<Function>().expect("handler is callable");
+        handler.call0(&JsValue::NULL).expect("handler runs");
+    }
+
+    fn rendered(root: &web_sys::Element) -> String {
+        root.text_content().unwrap_or_default()
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn the_hook_reads_both_insets_on_mount() {
+        let (_webapp, root) = render();
+        settle().await;
+        let text = rendered(&root);
+        assert!(text.contains("Some(11.0)"), "unexpected area: {text}");
+        assert!(text.contains("Some(2.0)"), "unexpected content: {text}");
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn the_hook_refreshes_on_a_safe_area_change() {
+        let (webapp, root) = render();
+        settle().await;
+
+        let inset = Reflect::get(&webapp, &"safeAreaInset".into()).expect("inset");
+        let inset: Object = inset.dyn_into().expect("inset object");
+        let _ = Reflect::set(&inset, &"top".into(), &JsValue::from_f64(77.0));
+        fire(&webapp, "safeAreaChanged");
+        settle().await;
+
+        assert!(
+            rendered(&root).contains("Some(77.0)"),
+            "state did not refresh"
+        );
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn the_hook_refreshes_on_a_content_safe_area_change() {
+        let (webapp, root) = render();
+        settle().await;
+
+        let content = Reflect::get(&webapp, &"contentSafeAreaInset".into()).expect("content");
+        let content: Object = content.dyn_into().expect("content object");
+        let _ = Reflect::set(&content, &"bottom".into(), &JsValue::from_f64(33.0));
+        fire(&webapp, "contentSafeAreaChanged");
+        settle().await;
+
+        assert!(
+            rendered(&root).contains("Some(33.0)"),
+            "state did not refresh"
+        );
+    }
+}

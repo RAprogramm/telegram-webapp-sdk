@@ -77,3 +77,97 @@ pub fn settings_button(props: &SettingsButtonProps) -> Html {
 
     html! {}
 }
+
+#[cfg(all(test, feature = "yew"))]
+mod tests {
+    use js_sys::{Function, Object, Reflect};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+    use web_sys::window;
+
+    use super::*;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    fn install_settings_button() -> Object {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let button = Object::new();
+        let show = Function::new_with_args("", "this.calls.push('show');");
+        let hide = Function::new_with_args("", "this.calls.push('hide');");
+        let on_click = Function::new_with_args("cb", "this.cb = cb;");
+        let off_click = Function::new_with_args("", "this.cb = undefined;");
+        let _ = Reflect::set(&button, &"show".into(), &show);
+        let _ = Reflect::set(&button, &"hide".into(), &hide);
+        let _ = Reflect::set(&button, &"onClick".into(), &on_click);
+        let _ = Reflect::set(&button, &"offClick".into(), &off_click);
+        let _ = Reflect::set(&button, &"calls".into(), &js_sys::Array::new());
+        let _ = Reflect::set(&webapp, &"SettingsButton".into(), &button);
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+        button
+    }
+
+    fn calls(object: &Object) -> Vec<String> {
+        Reflect::get(object, &"calls".into())
+            .ok()
+            .and_then(|value| value.dyn_into::<js_sys::Array>().ok())
+            .map_or_else(Vec::new, |array| {
+                array.iter().filter_map(|value| value.as_string()).collect()
+            })
+    }
+
+    fn render(visible: bool, on_click: Callback<()>) -> Object {
+        let button = install_settings_button();
+        let document = window().expect("window").document().expect("document");
+        let root = document.create_element("div").expect("root");
+        document
+            .body()
+            .expect("body")
+            .append_child(&root)
+            .expect("append");
+        let props = SettingsButtonProps {
+            visible,
+            on_click
+        };
+        yew::Renderer::<SettingsButton>::with_root_and_props(root, props).render();
+        button
+    }
+
+    async fn settle() {
+        for _ in 0..64 {
+            let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&JsValue::NULL))
+                .await;
+        }
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_visible_component_shows_the_native_button() {
+        let button = render(true, Callback::from(|()| ()));
+        settle().await;
+        assert_eq!(calls(&button), vec!["show".to_string()]);
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_hidden_component_hides_the_native_button() {
+        let button = render(false, Callback::from(|()| ()));
+        settle().await;
+        assert_eq!(calls(&button), vec!["hide".to_string()]);
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_click_on_the_native_button_emits_the_callback() {
+        let clicked = std::rc::Rc::new(std::cell::Cell::new(false));
+        let sink = std::rc::Rc::clone(&clicked);
+        let button = render(true, Callback::from(move |()| sink.set(true)));
+        settle().await;
+
+        let callback = Reflect::get(&button, &"cb".into())
+            .expect("callback installed")
+            .dyn_into::<Function>()
+            .expect("callback is callable");
+        callback.call0(&JsValue::NULL).expect("callback runs");
+        assert!(clicked.get());
+    }
+}
