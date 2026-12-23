@@ -66,7 +66,7 @@ SPDX-FileCopyrightText = "2025-2026 RAprogramm <andrey.rozanov.vl@gmail.com>"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
-path = "wasmcov/**"
+path = "vendor/minicov/**"
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2025 RAprogramm <andrey.rozanov.vl@gmail.com>"
-SPDX-License-Identifier = "CC0-1.0"
+SPDX-FileCopyrightText = "the minicov authors and the LLVM Project contributors"
+SPDX-License-Identifier = "Apache-2.0 OR MIT"
