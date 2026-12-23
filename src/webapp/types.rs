@@ -389,3 +389,104 @@ impl BackgroundEvent {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+
+    use super::*;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    #[wasm_bindgen_test]
+    fn every_background_event_maps_to_its_bridge_name() {
+        let cases = [
+            (BackgroundEvent::MainButtonClicked, "mainButtonClicked"),
+            (BackgroundEvent::BackButtonClicked, "backButtonClicked"),
+            (
+                BackgroundEvent::SettingsButtonClicked,
+                "settingsButtonClicked"
+            ),
+            (
+                BackgroundEvent::WriteAccessRequested,
+                "writeAccessRequested"
+            ),
+            (BackgroundEvent::ContactRequested, "contactRequested"),
+            (BackgroundEvent::InvoiceClosed, "invoiceClosed"),
+            (BackgroundEvent::PopupClosed, "popupClosed"),
+            (BackgroundEvent::QrTextReceived, "qrTextReceived"),
+            (
+                BackgroundEvent::ClipboardTextReceived,
+                "clipboardTextReceived"
+            ),
+            (BackgroundEvent::RequestedChatSent, "requestedChatSent"),
+            (BackgroundEvent::RequestedChatFailed, "requestedChatFailed")
+        ];
+        for (event, name) in cases {
+            assert_eq!(event.as_str(), name);
+        }
+    }
+
+    #[wasm_bindgen_test]
+    fn every_secondary_button_position_reads_from_the_bridge() {
+        let cases = [
+            ("top", SecondaryButtonPosition::Top),
+            ("left", SecondaryButtonPosition::Left),
+            ("bottom", SecondaryButtonPosition::Bottom),
+            ("right", SecondaryButtonPosition::Right)
+        ];
+        for (value, expected) in cases {
+            assert_eq!(
+                SecondaryButtonPosition::from_js_value(&JsValue::from_str(value)),
+                Some(expected)
+            );
+        }
+
+        assert_eq!(
+            SecondaryButtonPosition::from_js_value(&JsValue::from_str("diagonal")),
+            None
+        );
+        assert_eq!(
+            SecondaryButtonPosition::from_js_value(&JsValue::from_f64(1.0)),
+            None
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn unregistering_an_already_unregistered_handle_never_touches_the_bridge() {
+        let target = Object::new();
+        let calls = js_sys::Array::new();
+        let off_click = Function::new_with_args("", "this.calls.push('offClick');");
+        let _ = Reflect::set(&target, &"offClick".into(), &off_click);
+        let _ = Reflect::set(&target, &"calls".into(), &calls);
+
+        let handle: EventHandle<dyn FnMut()> = EventHandle {
+            target,
+            method: "offClick",
+            event: None,
+            callback: Closure::new(|| ()),
+            unregistered: true
+        };
+        assert!(handle.unregister().is_ok());
+
+        let recorded: Vec<String> = calls.iter().filter_map(|value| value.as_string()).collect();
+        assert!(recorded.is_empty(), "the bridge was touched: {recorded:?}");
+    }
+
+    #[wasm_bindgen_test]
+    fn dropping_a_handle_whose_unregistration_throws_is_swallowed() {
+        let target = Object::new();
+        let calls = js_sys::Array::new();
+        let off_click =
+            Function::new_with_args("", "this.calls.push('offClick'); throw new Error('boom');");
+        let _ = Reflect::set(&target, &"offClick".into(), &off_click);
+        let _ = Reflect::set(&target, &"calls".into(), &calls);
+
+        let handle: EventHandle<dyn FnMut()> =
+            EventHandle::new(target, "offClick", None, Closure::<dyn FnMut()>::new(|| ()));
+        drop(handle);
+
+        let recorded: Vec<String> = calls.iter().filter_map(|value| value.as_string()).collect();
+        assert_eq!(recorded, vec!["offClick".to_string()]);
+    }
+}

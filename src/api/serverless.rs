@@ -289,6 +289,17 @@ mod tests {
         id: f64
     }
 
+    struct Unserializable;
+
+    impl serde::Serialize for Unserializable {
+        fn serialize<S>(&self, _serializer: S) -> Result<S::Ok, S::Error>
+        where
+            S: serde::Serializer
+        {
+            Err(serde::ser::Error::custom("payload rejected"))
+        }
+    }
+
     fn install_serverless(body: &str) -> Result<Object, JsValue> {
         let win = window().ok_or_else(|| JsValue::from_str("no window"))?;
         let telegram = Object::new();
@@ -428,5 +439,100 @@ mod tests {
             parameters: None
         };
         assert!(unreach.hint().contains("BotFather"));
+    }
+
+    #[wasm_bindgen_test]
+    fn endpoint_error_hint_covers_every_platform_category() {
+        let cases: [(&str, u16, &str, &str); 9] = [
+            ("ENDPOINT_ERROR", 0, "", "the endpoint refused the call"),
+            ("UNAUTHORIZED", 0, "", "initData is missing or invalid"),
+            ("PAYMENT_REQUIRED", 0, "", "paid membership"),
+            ("FORBIDDEN", 0, "", "blocked the bot"),
+            ("NOT_FOUND", 0, "", "BotFather"),
+            ("TOO_MANY_REQUESTS", 0, "", "rate limited"),
+            (
+                "",
+                0,
+                "WebAppServerlessInitDataUnavailable",
+                "call init_sdk()"
+            ),
+            ("", 429, "slow down", "back off and retry later"),
+            ("", 404, "bad request", "the request was rejected")
+        ];
+        for (kind, status, message, expected) in cases {
+            let error = EndpointError {
+                message: message.to_string(),
+                kind: kind.to_string(),
+                status,
+                parameters: None
+            };
+            assert!(
+                error.hint().contains(expected),
+                "hint for {kind}/{status} is {:?}",
+                error.hint()
+            );
+        }
+    }
+
+    #[wasm_bindgen_test]
+    fn endpoint_error_decodes_plain_values_from_the_bridge() {
+        let plain = EndpointError::from_js_value(&JsValue::from_str("plain rejection"));
+        assert_eq!(plain.message, "plain rejection");
+        assert_eq!(plain.kind, "");
+        assert_eq!(plain.status, 0);
+
+        let number = EndpointError::from_js_value(&JsValue::from_f64(7.0));
+        assert_eq!(number.message, "unknown Serverless failure");
+    }
+
+    #[wasm_bindgen_test]
+    fn endpoint_error_converts_into_a_javascript_string() {
+        let error = EndpointError {
+            message:    "boom".to_string(),
+            kind:       "FORBIDDEN".to_string(),
+            status:     403,
+            parameters: None
+        };
+        let value: JsValue = error.into();
+        let text = value.as_string().expect("a JavaScript string");
+        assert!(text.contains("serverless call failed: boom"));
+        assert!(text.contains("[FORBIDDEN]"));
+        assert!(text.contains("(status 403)"));
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn call_raw_rejects_when_call_is_not_a_function() -> Result<(), JsValue> {
+        let win = window().ok_or_else(|| JsValue::from_str("no window"))?;
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let serverless = Object::new();
+        Reflect::set(
+            &serverless,
+            &"call".into(),
+            &JsValue::from_str("not-a-function")
+        )?;
+        Reflect::set(&webapp, &"Serverless".into(), &serverless)?;
+        Reflect::set(&telegram, &"WebApp".into(), &webapp)?;
+        Reflect::set(&win, &"Telegram".into(), &telegram)?;
+
+        let error = call_raw("x", &JsValue::UNDEFINED)
+            .await
+            .expect_err("a non-callable member must fail");
+        assert_eq!(error.status, 0);
+        assert!(
+            !error.message.is_empty(),
+            "the failure carried no description"
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn call_reports_a_serialization_failure() -> Result<(), JsValue> {
+        install_serverless("callback(null, { id: 1 });")?;
+        let result: Result<TypedOutput, _> = call("x", &Unserializable).await;
+        let error = result.expect_err("serialization must fail");
+        assert!(error.message.contains("serialize"));
+        assert_eq!(error.status, 0);
+        Ok(())
     }
 }
