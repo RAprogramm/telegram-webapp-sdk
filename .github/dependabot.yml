@@ -7,6 +7,13 @@ updates:
     directories:
       - "/"                                 # root workspace (crate + demo + examples members)
       - "/examples/integration/frontend"    # excluded from workspace, own Cargo.lock
+    # dependabot-core#17352: the root manifest is both the package and the
+    # workspace root, so the fetcher also collects it as "../Cargo.toml". Both
+    # copies share one path, the batch keeps the alias, and every grouped
+    # update then dies with "No Cargo.toml!". GitHub rejects patterns holding
+    # "..", hence ".?" for the dot. Drop this once upstream fixes the alias.
+    exclude-paths:
+      - ".?/Cargo.toml"
     schedule:
       interval: "weekly"
       day: "monday"
