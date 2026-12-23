@@ -312,3 +312,95 @@ jobs:
           files: lcov.info
           fail_ci_if_error: false
           verbose: true
+
+  # 📊 Coverage — the SDK's own tests are browser tests, so the native job
+  # above never executes a line of `src/`. This job runs them under coverage
+  # instrumentation on wasm32 and uploads the result as the `wasm` flag.
+  #
+  # `leptos` is left out on purpose: it reaches `wasm-streams`, which ships a
+  # cdylib, and dev-dependencies are not linked into a cdylib, so an
+  # instrumented build of that target cannot resolve `__llvm_profile_runtime`.
+  #
+  # The nightly is pinned because the instrumented build depends on the LLVM
+  # release the profiling runtime vendored under `vendor/minicov` was synced
+  # to; a newer nightly writes profile records that runtime cannot read.
+  wasm-coverage:
+    name: Coverage (WASM)
+    runs-on: ubuntu-latest
+    needs: setup
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: >-
+        -Cinstrument-coverage -Zno-profiler-runtime
+        -Clink-args=--no-gc-sections
+        --cfg=wasm_bindgen_unstable_test_coverage
+      CFLAGS_wasm32_unknown_unknown: "-matomics -mbulk-memory"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Rust (nightly-2026-12-20)
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: nightly-2026-12-20
+          targets: wasm32-unknown-unknown
+          components: llvm-tools-preview
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+        with:
+          shared-key: "wasm-coverage"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Resolve wasm-bindgen version from Cargo.lock
+        id: wasm-bindgen
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=$(awk '/^name = "wasm-bindgen"$/{found=1; next} found && /^version = /{gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
+          if [ -z "$VER" ]; then
+            echo "wasm-bindgen version is not present in Cargo.lock"
+            exit 1
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen-cli (${{ steps.wasm-bindgen.outputs.version }})
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: wasm-bindgen-cli@${{ steps.wasm-bindgen.outputs.version }}
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Resolve chromedriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v chromedriver > /dev/null; then
+            echo "chromedriver was not found on PATH (ubuntu-latest ships it preinstalled)."
+            exit 1
+          fi
+
+      - name: Generate WASM coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo +nightly-2026-12-20 llvm-cov test \
+            --target wasm32-unknown-unknown \
+            --features macros,yew,mock \
+            --lib \
+            --test closing_confirmation \
+            --test init_sdk \
+            --test macros \
+            --test try_init_sdk \
+            --lcov --output-path lcov-wasm.info
+
+      - name: Upload WASM coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: lcov-wasm.info
+          flags: wasm
+          fail_ci_if_error: false
+          verbose: true

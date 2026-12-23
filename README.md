@@ -28,15 +28,21 @@
 `telegram-webapp-sdk` provides a type-safe and ergonomic wrapper around the [Telegram Web Apps](https://core.telegram.org/bots/webapps) JavaScript API.
 
 > [!NOTE]
-> **Comprehensive Coverage**
+> **Coverage**
 >
-> This project achieves comprehensive test coverage for both native and WASM code:
-> - Native code coverage via `cargo-llvm-cov`
-> - WASM code coverage via `wasmcov` with nightly toolchain
+> Coverage is collected with `cargo-llvm-cov` in two runs, because the two
+> halves of the test suite execute on different targets:
 >
-> Coverage reports include all modules (leptos, yew, api, webapp, logger, pages, router) ensuring quality across the entire codebase.
+> - native tests on the host toolchain
+> - browser tests on `wasm32-unknown-unknown`, built with
+>   `-Cinstrument-coverage` and collected through `minicov`
 >
-> For implementation details, see [issue #130](https://github.com/RAprogramm/telegram-webapp-sdk/issues/130).
+> The browser run is what measures `src/` — the SDK's own tests only run in a
+> browser. The `leptos` bindings are outside it: `wasm-streams` ships a cdylib,
+> and dev-dependencies are not linked into a cdylib, so an instrumented build
+> of that target cannot resolve the profiling runtime. See
+> [`vendor/minicov/VENDOR.md`](vendor/minicov/VENDOR.md) for why the profiling
+> runtime is vendored.
 
 <details>
 <summary>Coverage Graphs</summary>

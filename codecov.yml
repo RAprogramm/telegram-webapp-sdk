@@ -19,6 +19,9 @@ flags:
     paths:
       - src/
     carryforward: true
+  wasm:
+    paths:
+      - src/
 
 comment:
   layout: "header,diff,flags,components,files,footer"
