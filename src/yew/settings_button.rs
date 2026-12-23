@@ -89,19 +89,23 @@ mod tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    fn install_settings_button() -> Object {
+    fn install_webapp(with_show: bool, with_click: bool) -> Object {
         let win = window().expect("window");
         let telegram = Object::new();
         let webapp = Object::new();
         let button = Object::new();
-        let show = Function::new_with_args("", "this.calls.push('show');");
         let hide = Function::new_with_args("", "this.calls.push('hide');");
-        let on_click = Function::new_with_args("cb", "this.cb = cb;");
-        let off_click = Function::new_with_args("", "this.cb = undefined;");
-        let _ = Reflect::set(&button, &"show".into(), &show);
         let _ = Reflect::set(&button, &"hide".into(), &hide);
-        let _ = Reflect::set(&button, &"onClick".into(), &on_click);
-        let _ = Reflect::set(&button, &"offClick".into(), &off_click);
+        if with_show {
+            let show = Function::new_with_args("", "this.calls.push('show');");
+            let _ = Reflect::set(&button, &"show".into(), &show);
+        }
+        if with_click {
+            let on_click = Function::new_with_args("cb", "this.cb = cb;");
+            let off_click = Function::new_with_args("", "this.cb = undefined;");
+            let _ = Reflect::set(&button, &"onClick".into(), &on_click);
+            let _ = Reflect::set(&button, &"offClick".into(), &off_click);
+        }
         let _ = Reflect::set(&button, &"calls".into(), &js_sys::Array::new());
         let _ = Reflect::set(&webapp, &"SettingsButton".into(), &button);
         let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
@@ -118,8 +122,14 @@ mod tests {
             })
     }
 
-    fn render(visible: bool, on_click: Callback<()>) -> Object {
-        let button = install_settings_button();
+    fn callback_installed(object: &Object) -> bool {
+        Reflect::get(object, &"cb".into()).is_ok_and(|value| !value.is_undefined())
+    }
+
+    fn render_with(
+        visible: bool,
+        on_click: Callback<()>
+    ) -> yew::prelude::AppHandle<SettingsButton> {
         let document = window().expect("window").document().expect("document");
         let root = document.create_element("div").expect("root");
         document
@@ -131,7 +141,12 @@ mod tests {
             visible,
             on_click
         };
-        yew::Renderer::<SettingsButton>::with_root_and_props(root, props).render();
+        yew::Renderer::<SettingsButton>::with_root_and_props(root, props).render()
+    }
+
+    fn render(visible: bool, on_click: Callback<()>) -> Object {
+        let button = install_webapp(true, true);
+        let _ = render_with(visible, on_click);
         button
     }
 
@@ -169,5 +184,52 @@ mod tests {
             .expect("callback is callable");
         callback.call0(&JsValue::NULL).expect("callback runs");
         assert!(clicked.get());
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_native_button_without_show_still_wires_the_click_callback() {
+        let button = install_webapp(false, true);
+        let _ = render_with(true, Callback::from(|()| ()));
+        settle().await;
+
+        assert!(
+            calls(&button).is_empty(),
+            "unexpected calls: {:?}",
+            calls(&button)
+        );
+        assert!(
+            callback_installed(&button),
+            "the click callback was not wired"
+        );
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_native_button_without_on_click_leaves_no_callback_installed() {
+        let button = install_webapp(true, false);
+        let _ = render_with(true, Callback::from(|()| ()));
+        settle().await;
+
+        assert_eq!(calls(&button), vec!["show".to_string()]);
+        assert!(
+            !callback_installed(&button),
+            "a callback survived a broken bridge"
+        );
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn unmounting_removes_the_callback_and_hides_the_button() {
+        let button = install_webapp(true, true);
+        let handle = render_with(true, Callback::from(|()| ()));
+        settle().await;
+        assert!(callback_installed(&button));
+
+        handle.destroy();
+        settle().await;
+
+        assert_eq!(calls(&button), vec!["show".to_string(), "hide".to_string()]);
+        assert!(
+            !callback_installed(&button),
+            "the callback outlived the component"
+        );
     }
 }

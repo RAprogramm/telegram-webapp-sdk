@@ -85,7 +85,6 @@ mod tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    #[allow(dead_code)]
     fn setup_webapp() -> Object {
         let win = window().expect("window should be available");
         let telegram = Object::new();
@@ -95,61 +94,126 @@ mod tests {
         webapp
     }
 
-    #[wasm_bindgen_test(async)]
-    #[allow(dead_code)]
-    async fn renders_and_registers_callback() {
-        let webapp = setup_webapp();
+    fn install_main_button(webapp: &Object) -> Object {
         let main = Object::new();
-
-        let show = Function::new_with_args("", "this.show_called = true;");
-        let set_text = Function::new_with_args("t", "this.text = t;");
-        let set_color = Function::new_with_args("c", "this.color = c;");
-        let set_text_color = Function::new_with_args("c", "this.text_color = c;");
+        let calls = js_sys::Array::new();
+        let show = Function::new_with_args("", "this.calls.push('show');");
+        let hide = Function::new_with_args("", "this.calls.push('hide');");
+        let set_text = Function::new_with_args("t", "this.calls.push('text:'+String(t));");
+        let set_params =
+            Function::new_with_args("p", "this.calls.push('params:'+JSON.stringify(p));");
         let on_click = Function::new_with_args("cb", "this.cb = cb;");
         let off_click = Function::new_with_args("", "this.cb = undefined;");
         let _ = Reflect::set(&main, &"show".into(), &show);
+        let _ = Reflect::set(&main, &"hide".into(), &hide);
         let _ = Reflect::set(&main, &"setText".into(), &set_text);
-        let _ = Reflect::set(&main, &"setColor".into(), &set_color);
-        let _ = Reflect::set(&main, &"setTextColor".into(), &set_text_color);
+        let _ = Reflect::set(&main, &"setParams".into(), &set_params);
         let _ = Reflect::set(&main, &"onClick".into(), &on_click);
         let _ = Reflect::set(&main, &"offClick".into(), &off_click);
-        let _ = Reflect::set(&webapp, &"MainButton".into(), &main);
+        let _ = Reflect::set(&main, &"calls".into(), &calls);
+        let _ = Reflect::set(webapp, &"MainButton".into(), &main);
+        main
+    }
 
-        let clicked = Rc::new(std::cell::Cell::new(false));
-        let clicked_clone = Rc::clone(&clicked);
+    fn calls(object: &Object) -> Vec<String> {
+        Reflect::get(object, &"calls".into())
+            .ok()
+            .and_then(|value| value.dyn_into::<js_sys::Array>().ok())
+            .map_or_else(Vec::new, |array| {
+                array.iter().filter_map(|value| value.as_string()).collect()
+            })
+    }
+
+    fn callback_installed(object: &Object) -> bool {
+        Reflect::get(object, &"cb".into()).is_ok_and(|value| !value.is_undefined())
+    }
+
+    fn mount(on_click: Callback<()>) -> (web_sys::Element, yew::prelude::AppHandle<BottomButton>) {
+        let document = window().expect("window").document().expect("document");
+        let root = document.create_element("div").expect("root");
+        document
+            .body()
+            .expect("body")
+            .append_child(&root)
+            .expect("append");
         let props = BottomButtonProps {
-            text:       AttrValue::from("Press"),
-            color:      Some(AttrValue::from("#000000")),
+            text: AttrValue::from("Press"),
+            color: Some(AttrValue::from("#000000")),
             text_color: Some(AttrValue::from("#ffffff")),
-            on_click:   Callback::from(move |()| clicked_clone.set(true))
+            on_click
         };
-        let document = window().unwrap().document().unwrap();
-        let root = document.create_element("div").unwrap();
-        document.body().unwrap().append_child(&root).unwrap();
-        yew::Renderer::<BottomButton>::with_root_and_props(root, props).render();
+        let handle =
+            yew::Renderer::<BottomButton>::with_root_and_props(root.clone(), props).render();
+        (root, handle)
+    }
 
+    async fn settle() {
         for _ in 0..64 {
             let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&JsValue::NULL))
                 .await;
         }
+    }
 
-        let show_called = Reflect::get(&main, &"show_called".into())
-            .unwrap_or(JsValue::FALSE)
-            .as_bool()
-            .unwrap_or(false);
-        assert!(show_called);
+    #[wasm_bindgen_test(async)]
+    async fn renders_and_registers_callback() {
+        let webapp = setup_webapp();
+        let main = install_main_button(&webapp);
 
-        let text = Reflect::get(&main, &"text".into())
-            .unwrap_or(JsValue::NULL)
-            .as_string()
-            .unwrap();
-        assert_eq!(text, "Press");
+        let clicked = Rc::new(std::cell::Cell::new(false));
+        let clicked_clone = Rc::clone(&clicked);
+        let (_root, _handle) = mount(Callback::from(move |()| clicked_clone.set(true)));
+        settle().await;
+
+        assert_eq!(
+            calls(&main),
+            vec![
+                "params:{\"color\":\"#000000\"}".to_string(),
+                "params:{\"text_color\":\"#ffffff\"}".to_string(),
+                "text:Press".to_string(),
+                "show".to_string()
+            ]
+        );
 
         let cb = Reflect::get(&main, &"cb".into())
-            .unwrap()
+            .expect("callback installed")
             .dyn_into::<Function>()
-            .unwrap();
-        let _ = cb.call0(&JsValue::NULL);
+            .expect("callback is callable");
+        cb.call0(&JsValue::NULL).expect("callback runs");
         assert!(clicked.get());
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn unmounting_removes_the_callback_and_hides_the_button() {
+        let webapp = setup_webapp();
+        let main = install_main_button(&webapp);
+        let (_root, handle) = mount(Callback::from(|()| ()));
+        settle().await;
+        assert!(callback_installed(&main));
+
+        handle.destroy();
+        settle().await;
+
+        assert!(
+            calls(&main).ends_with(&["hide".to_string()]),
+            "unexpected calls: {:?}",
+            calls(&main)
+        );
+        assert!(
+            !callback_installed(&main),
+            "the callback outlived the component"
+        );
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_missing_bridge_renders_nothing_and_does_not_throw() {
+        let _ = Reflect::set(
+            &window().expect("window"),
+            &"Telegram".into(),
+            &JsValue::UNDEFINED
+        );
+        let (root, _handle) = mount(Callback::from(|()| ()));
+        settle().await;
+
+        assert_eq!(root.child_element_count(), 0);
     }
 }
