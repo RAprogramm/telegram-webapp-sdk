@@ -74,8 +74,18 @@ const STEPS: &[(&str, &str, &[&str])] = &[
 ///
 /// Example: `cargo run -p xtask -- check-all`.
 pub fn run() -> Result<(), TaskError> {
+    run_steps(STEPS)
+}
+
+/// Runs every step of `steps`, letting each one run even when an earlier step
+/// failed, and reports all failures together.
+///
+/// # Errors
+/// Returns [`TaskError::Spawn`] when a step cannot be started or waited for,
+/// and [`TaskError::ChecksFailed`] listing every step that exited non-zero.
+fn run_steps(steps: &[(&str, &str, &[&str])]) -> Result<(), TaskError> {
     let mut failed: Vec<&str> = Vec::new();
-    for &(name, program, args) in STEPS {
+    for &(name, program, args) in steps {
         println!("==> {name}");
         let status = Command::new(program)
             .args(args)
@@ -101,4 +111,76 @@ pub fn run() -> Result<(), TaskError> {
     Err(TaskError::ChecksFailed {
         failed: failed.join(", ")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TaskError, run_steps};
+
+    fn passing(name: &'static str) -> (&'static str, &'static str, Vec<&'static str>) {
+        (name, "cargo", vec!["--version"])
+    }
+
+    fn failing(name: &'static str) -> (&'static str, &'static str, Vec<&'static str>) {
+        (name, "cargo", vec!["--definitely-not-a-flag"])
+    }
+
+    fn borrow<'a>(
+        steps: &'a [(&'static str, &'static str, Vec<&'static str>)]
+    ) -> Vec<(&'static str, &'static str, &'a [&'static str])> {
+        steps
+            .iter()
+            .map(|(name, program, args)| (*name, *program, args.as_slice()))
+            .collect()
+    }
+
+    #[test]
+    fn run_steps_passes_when_every_step_succeeds() {
+        let steps = vec![passing("rustfmt"), passing("clippy")];
+
+        run_steps(&borrow(&steps)).expect("every step succeeds");
+    }
+
+    #[test]
+    fn run_steps_reports_every_failing_step_together() {
+        let steps = vec![
+            passing("rustfmt"),
+            failing("clippy"),
+            passing("tests"),
+            failing("doctests"),
+        ];
+
+        let error = run_steps(&borrow(&steps)).expect_err("two steps fail");
+
+        match error {
+            TaskError::ChecksFailed {
+                failed
+            } => {
+                assert!(
+                    failed == "clippy, doctests",
+                    "unexpected failures: {failed}"
+                );
+            }
+            other => panic!("unexpected error: {other:?}")
+        }
+    }
+
+    #[test]
+    fn run_steps_reports_a_program_that_cannot_be_started() {
+        let steps: Vec<(&str, &str, &[&str])> = vec![("missing", "/nonexistent/xtask-step", &[])];
+
+        let error = run_steps(&steps).expect_err("the program is missing");
+
+        match error {
+            TaskError::Spawn {
+                command, ..
+            } => {
+                assert!(
+                    command.contains("xtask-step"),
+                    "unexpected command: {command}"
+                );
+            }
+            other => panic!("unexpected error: {other:?}")
+        }
+    }
 }
