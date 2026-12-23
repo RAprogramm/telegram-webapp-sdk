@@ -101,7 +101,17 @@ pub enum TaskError {
 }
 
 fn main() -> Result<(), TaskError> {
-    let mut args = env::args_os().skip(1);
+    dispatch(env::args_os().skip(1))
+}
+
+/// Runs the subcommand named by the first argument, falling back to `help`
+/// when no argument is present.
+///
+/// # Errors
+/// Returns [`TaskError::UnknownCommand`] for an unknown subcommand,
+/// [`TaskError::UnknownOption`] or [`TaskError::MissingOptionValue`] for a
+/// malformed option, and whatever the selected task returns.
+fn dispatch<I: Iterator<Item = OsString>>(mut args: I) -> Result<(), TaskError> {
     let command = args.next().map_or_else(
         || "help".to_string(),
         |arg| arg.to_string_lossy().into_owned()
@@ -318,8 +328,8 @@ mod tests {
     };
 
     use super::{
-        TaskError, fetch_cached, io_error, parse_conformance_js, parse_coverage_docs,
-        parse_site_out, repo_root, usage, write_cache
+        TaskError, dispatch, fetch_cached, io_error, parse_conformance_js, parse_coverage_docs,
+        parse_site_out, print_usage, repo_root, usage, write_cache
     };
 
     fn args(items: &[&str]) -> std::vec::IntoIter<OsString> {
@@ -517,6 +527,110 @@ mod tests {
         let dir = scratch_dir("write-cache-bad");
         let error = write_cache(&dir, "body").expect_err("directory target");
         assert!(matches!(error, TaskError::Io { action, .. } if action == "write"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn serve_once(status: &str, content_type: &str, declared: usize, body: &[u8]) -> String {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener bound");
+        let address = listener.local_addr().expect("listener address");
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n\
+             Content-Length: {declared}\r\nConnection: close\r\n\r\n"
+        );
+        let head = head.into_bytes();
+        let body = body.to_vec();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _peer)) = listener.accept() {
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer);
+                let _ = stream.write_all(&head);
+                let _ = stream.write_all(&body);
+                let _ = stream.flush();
+            }
+        });
+        format!("http://{address}/telegram-web-app.js")
+    }
+
+    #[test]
+    fn dispatch_without_arguments_shows_the_help() {
+        assert!(dispatch(args(&[])).is_ok());
+    }
+
+    #[test]
+    fn dispatch_runs_every_help_alias() {
+        for command in ["help", "--help", "-h"] {
+            assert!(
+                dispatch(args(&[command])).is_ok(),
+                "{command} must print the usage"
+            );
+        }
+    }
+
+    #[test]
+    fn dispatch_rejects_an_unknown_command() {
+        assert!(matches!(
+            dispatch(args(&["nope"])),
+            Err(TaskError::UnknownCommand { command }) if command == "nope"
+        ));
+    }
+
+    #[test]
+    fn dispatch_reports_a_malformed_option_of_every_task() {
+        let cases = [
+            vec!["conformance", "-j"],
+            vec!["coverage", "--doc"],
+            vec!["site", "--outdir"]
+        ];
+        for argv in cases {
+            let option = argv[1];
+            assert!(
+                matches!(
+                    dispatch(args(&argv)),
+                    Err(TaskError::UnknownOption { option: found }) if found == option
+                ),
+                "{argv:?} must reject {option}"
+            );
+        }
+    }
+
+    #[test]
+    fn dispatch_runs_the_docs_check_task() {
+        assert!(dispatch(args(&["docs-check"])).is_ok());
+    }
+
+    #[test]
+    fn print_usage_writes_the_help_text() {
+        print_usage();
+    }
+
+    #[test]
+    fn fetch_cached_stores_and_returns_a_successful_body() {
+        let dir = scratch_dir("fetch-ok");
+        let cache = dir.join("bridge.js");
+        let url = serve_once("200 OK", "application/javascript", 11, b"live bridge");
+
+        let body = fetch_cached(&url, &cache).expect("fetched body");
+
+        assert_eq!(body, "live bridge");
+        assert_eq!(
+            fs::read_to_string(&cache).expect("cache read"),
+            "live bridge",
+            "the body was not cached"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fetch_cached_reports_a_body_that_ends_early() {
+        let dir = scratch_dir("fetch-truncated");
+        let cache = dir.join("absent.js");
+        let url = serve_once("200 OK", "application/javascript", 100, b"partial");
+
+        let error = fetch_cached(&url, &cache).expect_err("the body is truncated");
+
+        assert!(matches!(error, TaskError::Fetch { .. }));
         let _ = fs::remove_dir_all(&dir);
     }
 }

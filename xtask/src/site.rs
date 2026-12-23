@@ -52,7 +52,16 @@ enum ItemKind {
 /// Returns [`TaskError`] when the sidebar is incomplete, a file operation
 /// fails, or `mdbook` is missing or fails.
 pub fn run(out_dir: Option<&Path>) -> Result<(), TaskError> {
-    let root = repo_root()?;
+    build(&repo_root()?, out_dir, Path::new("mdbook"))
+}
+
+/// Builds the site from `root` into `out_dir`, invoking the `mdbook`
+/// executable at `mdbook` once per language book.
+///
+/// # Errors
+/// Returns [`TaskError`] when the sidebar is incomplete, a file operation
+/// fails, or `mdbook` is missing or fails.
+fn build(root: &Path, out_dir: Option<&Path>, mdbook: &Path) -> Result<(), TaskError> {
     let wiki_dir = root.join("wiki");
     let out_dir = out_dir.map_or_else(|| root.join("target").join("site"), Path::to_path_buf);
 
@@ -79,7 +88,15 @@ pub fn run(out_dir: Option<&Path>) -> Result<(), TaskError> {
 
     let work = tempfile::tempdir().map_err(TaskError::TempDir)?;
     for (lang, items) in &books {
-        build_book(lang, items, &wiki_dir, work.path(), &out_dir, &slug_lang)?;
+        build_book(
+            lang,
+            items,
+            &wiki_dir,
+            work.path(),
+            &out_dir,
+            &slug_lang,
+            mdbook
+        )?;
     }
 
     write_file(&out_dir.join("llms.txt"), &llms_txt(&books))?;
@@ -282,7 +299,8 @@ fn build_book(
     wiki_dir: &Path,
     work_dir: &Path,
     out_dir: &Path,
-    slug_lang: &HashMap<String, String>
+    slug_lang: &HashMap<String, String>,
+    mdbook: &Path
 ) -> Result<(), TaskError> {
     let book_dir = work_dir.join(lang);
     let src_dir = book_dir.join("src");
@@ -317,7 +335,7 @@ fn build_book(
 
     write_file(&book_dir.join("book.toml"), &book_toml(lang))?;
 
-    let status = Command::new("mdbook")
+    let status = Command::new(mdbook)
         .arg("build")
         .arg("--dest-dir")
         .arg(out_dir.join(lang))
@@ -366,11 +384,16 @@ fn copy_file(from: &Path, to: &Path) -> Result<(), TaskError> {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, fs, path::PathBuf};
+    use std::{
+        collections::HashMap,
+        fs,
+        path::{Path, PathBuf}
+    };
 
     use super::{
-        ItemKind, SidebarItem, TaskError, book_toml, build_regex, build_slug_index, copy_file,
-        llms_txt, parse_sidebar, push_item, read_file, rewrite_links, slug_of, write_file
+        ItemKind, SidebarItem, TaskError, book_toml, build, build_regex, build_slug_index,
+        copy_file, llms_txt, parse_sidebar, push_item, read_file, rewrite_links, slug_of,
+        write_file
     };
 
     fn scratch_dir(tag: &str) -> PathBuf {
@@ -623,6 +646,102 @@ mod tests {
         assert!(
             rewritten.contains("](Home-en.md)"),
             "known link missed: {rewritten}"
+        );
+    }
+
+    fn stub_mdbook(tag: &str, status: i32) -> PathBuf {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            let dir = scratch_dir(tag);
+            let path = dir.join("mdbook");
+            fs::write(&path, format!("#!/bin/sh\nexit {status}\n")).expect("stub written");
+            let mut permissions = fs::metadata(&path).expect("stub metadata").permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&path, permissions).expect("stub made executable");
+            path
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tag;
+            let _ = status;
+            PathBuf::from("mdbook")
+        }
+    }
+
+    fn workspace_root() -> PathBuf {
+        super::repo_root().expect("workspace root")
+    }
+
+    #[test]
+    fn build_reports_a_missing_mdbook_executable() {
+        let out = scratch_dir("missing-mdbook").join("site");
+        let error = build(
+            &workspace_root(),
+            Some(&out),
+            Path::new("/nonexistent/mdbook-binary")
+        )
+        .expect_err("mdbook is missing");
+
+        assert!(
+            matches!(error, TaskError::MdbookSpawn { .. }),
+            "unexpected error: {error:?}"
+        );
+    }
+
+    #[test]
+    fn build_reports_a_failing_mdbook_run() {
+        let out = scratch_dir("failing-mdbook").join("site");
+        let error = build(&workspace_root(), Some(&out), &stub_mdbook("fail", 3))
+            .expect_err("mdbook fails");
+
+        match error {
+            TaskError::MdbookFailed {
+                lang,
+                status
+            } => {
+                assert!(lang == "en" || lang == "ru", "unexpected language: {lang}");
+                assert!(status.contains('3'), "unexpected status: {status}");
+            }
+            other => panic!("unexpected error: {other:?}")
+        }
+    }
+
+    #[test]
+    fn build_assembles_the_landing_page_and_the_index() {
+        let out = scratch_dir("working-mdbook").join("site");
+        build(&workspace_root(), Some(&out), &stub_mdbook("pass", 0)).expect("site builds");
+
+        assert!(out.join("index.html").is_file(), "landing page missing");
+        assert!(out.join("logo.png").is_file(), "logo missing");
+        let llms = read_file(&out.join("llms.txt")).expect("llms.txt");
+        assert!(
+            llms.contains("telegram-webapp-sdk"),
+            "unexpected index: {llms}"
+        );
+    }
+
+    #[test]
+    fn build_reports_a_sidebar_without_every_language() {
+        let root = scratch_dir("sparse-wiki");
+        fs::create_dir_all(root.join("wiki")).expect("wiki directory");
+        fs::write(
+            root.join("wiki").join("_Sidebar.md"),
+            "## 🌐 Language\n\n- [x](https://github.com/RAprogramm/telegram-webapp-sdk/wiki/x)\n"
+        )
+        .expect("sidebar written");
+
+        let error = build(
+            &root,
+            Some(&scratch_dir("sparse-out").join("site")),
+            Path::new("mdbook")
+        )
+        .expect_err("the sidebar misses a language");
+
+        assert!(
+            matches!(error, TaskError::LanguagesMissing { .. }),
+            "unexpected error: {error:?}"
         );
     }
 }
