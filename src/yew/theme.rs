@@ -179,4 +179,26 @@ mod tests {
             "state did not refresh"
         );
     }
+
+    #[wasm_bindgen_test(async)]
+    async fn the_hook_falls_back_to_a_default_state_without_a_bridge() {
+        let win = window().expect("window");
+        let _ = Reflect::set(&win, &"Telegram".into(), &JsValue::UNDEFINED);
+        let document = win.document().expect("document");
+        let root = document.create_element("div").expect("root");
+        document
+            .body()
+            .expect("body")
+            .append_child(&root)
+            .expect("append");
+
+        let handle = yew::Renderer::<ThemeProbe>::with_root(root.clone()).render();
+        settle().await;
+
+        let text = rendered(&root);
+        assert_eq!(text, "None|None", "unexpected render: {text}");
+
+        handle.destroy();
+        root.remove();
+    }
 }

@@ -156,6 +156,52 @@ mod tests {
         }
     }
 
+    fn console_object() -> Object {
+        Reflect::get(&window().expect("window"), &"console".into())
+            .expect("console")
+            .dyn_into::<Object>()
+            .expect("console is an object")
+    }
+
+    fn capture_logs() -> (js_sys::Array, JsValue) {
+        let console = console_object();
+        let original = Reflect::get(&console, &"log".into()).expect("console.log");
+        let lines = js_sys::Array::new();
+        let _ = Reflect::set(&console, &"captured".into(), &lines);
+        let capture = Function::new_with_args(
+            "prefix, style, message",
+            "this.captured.push(String(prefix) + '|' + String(style) + '|' + String(message));"
+        );
+        let _ = Reflect::set(&console, &"log".into(), &capture);
+        (lines, original)
+    }
+
+    fn restore_logs(original: &JsValue) {
+        let console = console_object();
+        let _ = Reflect::set(&console, &"log".into(), original);
+        let _ = Reflect::set(&console, &"captured".into(), &JsValue::UNDEFINED);
+    }
+
+    fn errors(lines: &js_sys::Array) -> Vec<String> {
+        lines
+            .iter()
+            .filter_map(|value| value.as_string())
+            .collect::<Vec<String>>()
+            .iter()
+            .filter(|row| row.contains("ERROR"))
+            .cloned()
+            .collect()
+    }
+
+    fn install_broken(field: &str) {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let _ = Reflect::set(&webapp, &field.into(), &Object::new());
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+    }
+
     #[wasm_bindgen_test(async)]
     async fn a_visible_component_shows_the_native_button() {
         let _ = any_spawner::Executor::init_wasm_bindgen();
@@ -234,5 +280,89 @@ mod tests {
 
         assert_eq!(calls(&button), vec!["show".to_string(), "hide".to_string()]);
         assert!(!callback_installed(&button));
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_broken_bridge_reports_every_failed_call() {
+        install_broken("SettingsButton");
+        let (lines, original) = capture_logs();
+
+        let owner = Owner::new();
+        owner.set();
+        let visible = RwSignal::new(true);
+        let _view = view! {
+            <SettingsButton
+                visible=visible
+                on_click=move || ()
+            />
+        };
+        settle().await;
+        drop(owner);
+        settle().await;
+        restore_logs(&original);
+
+        let rows = errors(&lines);
+        for expected in [
+            "SettingsButton visibility toggle failed",
+            "set_settings_button_callback failed",
+            "hide_settings_button failed"
+        ] {
+            assert!(
+                rows.iter().any(|row| row.contains(expected)),
+                "missing {expected} in {rows:?}"
+            );
+        }
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_callback_that_cannot_be_removed_is_reported_and_retried_on_unmount() {
+        let win = window().expect("window");
+        let telegram = Object::new();
+        let webapp = Object::new();
+        let button = Object::new();
+        let show = Function::new_with_args("", "this.calls.push('show');");
+        let hide = Function::new_with_args("", "this.calls.push('hide');");
+        let on_click = Function::new_with_args("cb", "this.cb = cb;");
+        let off_click =
+            Function::new_with_args("", "this.calls.push('offClick'); throw new Error('boom');");
+        let _ = Reflect::set(&button, &"show".into(), &show);
+        let _ = Reflect::set(&button, &"hide".into(), &hide);
+        let _ = Reflect::set(&button, &"onClick".into(), &on_click);
+        let _ = Reflect::set(&button, &"offClick".into(), &off_click);
+        let _ = Reflect::set(&button, &"calls".into(), &js_sys::Array::new());
+        let _ = Reflect::set(&webapp, &"SettingsButton".into(), &button);
+        let _ = Reflect::set(&telegram, &"WebApp".into(), &webapp);
+        let _ = Reflect::set(&win, &"Telegram".into(), &telegram);
+
+        let (lines, original) = capture_logs();
+        let owner = Owner::new();
+        owner.set();
+        let visible = RwSignal::new(true);
+        let _view = view! {
+            <SettingsButton
+                visible=visible
+                on_click=move || ()
+            />
+        };
+        settle().await;
+        drop(owner);
+        settle().await;
+        restore_logs(&original);
+
+        let rows = errors(&lines);
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("remove_settings_button_callback failed")),
+            "missing the removal failure in {rows:?}"
+        );
+        assert_eq!(
+            calls(&button),
+            vec![
+                "show".to_string(),
+                "offClick".to_string(),
+                "offClick".to_string(),
+                "hide".to_string()
+            ]
+        );
     }
 }
