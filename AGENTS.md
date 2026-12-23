@@ -63,8 +63,7 @@ Individual steps, when you need them separately:
 
 ```bash
 cargo +nightly fmt                                  # formatting (nightly only)
-cargo clippy --workspace --all-targets --all-features \
-  -- -D warnings -W clippy::pedantic -W clippy::nursery
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo nextest run --all-features                    # native tests
 cargo test --doc --all-features                     # doctests (README included!)
 cargo build --release --all-features

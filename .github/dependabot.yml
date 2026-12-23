@@ -58,3 +58,11 @@ updates:
         applies-to: "version-updates"
         update-types: ["major"]
         patterns: ["*"]
+      # An action pinned to a ref that keeps moving (a tag or branch whose
+      # commit advances without a new release) is reported as a requirement
+      # change with no semantic version, so neither group above matches it and
+      # every such update used to open a pull request of its own. This
+      # catch-all collects them into one; it is listed last so the typed
+      # groups above keep priority and majors stay separable.
+      ci-rolling-refs:
+        patterns: ["*"]
