@@ -38,7 +38,7 @@ jobs:
       # reports success, so the version check turns that into a failure on the
       # step that caused it instead of in the build step further down.
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
         with:
           tool: cargo-binstall
 
